@@ -11,7 +11,7 @@ It connects Claude Desktop, Claude Code, ChatGPT / Codex desktop, Cursor, VS Cod
 1. Download [recall-windows-x64.exe](https://github.com/jreloaded/recall/releases/latest/download/recall-windows-x64.exe).
 2. Double-click it. Windows may say "Windows protected your PC": Recall is free software and not signed yet, so click "More info", then "Run anyway".
 3. Recall opens its page in your browser. Choose where to keep the memory (`Documents\Recall` is fine), check the AI apps to connect, and click Start.
-4. Close and reopen your AI apps. Recall is there from the next chat.
+4. Restart the apps you connected. Recall is there from the next chat.
 
 Recall copies itself to `%LOCALAPPDATA%\Programs\Recall`, so you can delete the downloaded file. A small black window stays open while the page is open: close it when you are done, your AI apps keep using Recall without it.
 
@@ -48,7 +48,9 @@ Open Recall again (the same file, or the copy it installed) whenever you want to
 
 - see where your memory is and how many pages it has;
 - change folder: if the new folder is empty Recall can move your memory there (it copies everything, checks it, then removes the old copy), or start a new one. It never mixes two memories;
+- follow the history of your memory on the timeline: the thick line is your general memory, each topic is a branch, and a cross marks a choice that no longer holds;
 - change the language of the pages Recall creates;
+- pick a theme: automatic, light, dark or retro;
 - connect or disconnect each AI app with a switch;
 - copy the command for Claude Code, when Recall does not find `claude` on your computer and cannot show a switch.
 
@@ -58,7 +60,7 @@ The settings live in one file, `settings.json`, in `%APPDATA%\Recall` on Windows
 
 ## Updating
 
-- The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away, and installs only if you say so. After an update, reopen your AI apps to use the new version.
+- The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away, and installs only if you say so. With automatic updates it downloads the new version by itself, and asks before it restarts while the dashboard is open. After an update, restart your connected apps.
 - You can still download the new file and open it: it replaces the installed copy. An older file never replaces a newer installed one: Recall opens the installed one instead.
 - Up to 0.8.1 Claude Desktop used a separate extension. If you installed it, remove it in Claude Desktop, Settings, Extensions, then turn on Claude Desktop in the dashboard.
 

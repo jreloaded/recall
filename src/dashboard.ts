@@ -8,13 +8,13 @@ import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { App, Launch, claudeApps, configure, findClaude, installedApps, isConnected, knownApps } from "./apps.js";
 import { Kb, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
-import { entries, inGraph, overview, pageInfo } from "./overview.js";
+import { entries, history, inGraph, overview, pageInfo } from "./overview.js";
 import { lintIssues } from "./tools.js";
 import { LANGS, Lang, parseLang, systemLang } from "./labels.js";
 // Each language named in itself, so a person finds their own in the list
 const NATIVE: Record<Lang, string> = { en: "English", it: "Italiano" };
 import { FolderState, inspectFolder, moveMemory } from "./relocate.js";
-import { DEFAULT_FOLDER, Settings, UPDATE_MODES, UpdateMode, loadSettings, saveSettings } from "./settings.js";
+import { DEFAULT_FOLDER, Settings, THEMES, Theme, UPDATE_MODES, UpdateMode, loadSettings, saveSettings } from "./settings.js";
 import { quote } from "./setup.js";
 import { initIfEmpty } from "./templates.js";
 import { VERSION } from "./server.js";
@@ -90,6 +90,7 @@ async function state(d: Dashboard) {
     claude,
     graphStart: s.graphStart ?? "all",
     updates: s.updates ?? "auto",
+    theme: s.theme ?? "auto",
     settingsFile: d.settingsFile,
     mcpUrl: d.mcpUrl,
     claudeCode: `claude mcp add -s user recall -- ${[d.launch.command, ...d.launch.args].map(quote).join(" ")}`,
@@ -230,7 +231,10 @@ async function dismissOne(d: Dashboard, rel: unknown, ok: unknown) {
 // Returns false when the request is not for the dashboard, so the caller can handle it
 export async function handleDashboard(req: http.IncomingMessage, res: http.ServerResponse, url: URL, d: Dashboard): Promise<boolean> {
   if (req.method === "GET" && url.pathname === "/") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" }).end(PAGE);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" });
+    // The theme goes in before the page is painted, so it never flashes in other colors
+    const theme = await loadSettings(d.settingsFile).then((s) => s.theme, () => undefined);
+    res.end(theme && theme !== "auto" ? PAGE.replace("<html>", `<html data-look="${theme}">`) : PAGE);
     return true;
   }
   if (!url.pathname.startsWith("/api/")) return false;
@@ -256,6 +260,10 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
       const m = await memory(d);
       return json(res, 200, m ? await entries(m.kb, kind, { lang: m.lang }) : []), true;
     }
+    if (req.method === "GET" && url.pathname === "/api/history") {
+      const m = await memory(d);
+      return json(res, 200, m ? await history(m.kb, { lang: m.lang }) : []), true;
+    }
     if (req.method === "GET" && url.pathname === "/api/page") {
       const { kb, page: p } = await page(d, url.searchParams.get("path"));
       return json(res, 200, await pageInfo(kb, p.path)), true;
@@ -279,6 +287,10 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
       if (b.updates !== undefined) {
         if (!UPDATE_MODES.includes(b.updates as UpdateMode)) throw new Error("updates must be auto, notify or off.");
         patch.updates = b.updates as UpdateMode;
+      }
+      if (b.theme !== undefined) {
+        if (!THEMES.includes(b.theme as Theme)) throw new Error("theme must be auto, light, dark or retro.");
+        patch.theme = b.theme as Theme;
       }
       if (!Object.keys(patch).length) throw new Error("Nothing to save.");
       return json(res, 200, await saveSettings(patch, d.settingsFile)), true;

@@ -140,7 +140,7 @@ export interface UpdateState {
   // Last install failure only: a failed automatic check stays quiet
   error: { code: "broken" | "failed"; message: string } | null;
   updatedFrom: string | null;
-  // "Not now" was pressed: the page shows no countdown
+  // "Later" was pressed: Recall does not restart by itself when the page closes
   postponed: boolean;
 }
 
@@ -205,7 +205,7 @@ export class Updater {
     return this.state();
   }
 
-  // wait: leave the restart to the open page, which shows its countdown first
+  // wait: leave the restart to the open page, which asks first
   async apply({ wait }: { wait: boolean }): Promise<UpdateState> {
     if (this.step !== "idle" && this.step !== "checking") return this.state();
     const r = this.found;
@@ -246,7 +246,7 @@ export class Updater {
     this.postponed = true;
   }
 
-  // Marked before the wait, so a second call (countdown and click together) finds it taken
+  // Marked before the wait, so a second call (two clicks, or two tabs) finds it taken
   private async restart() {
     if (this.step === "restarting") return;
     this.step = "restarting";
@@ -254,7 +254,7 @@ export class Updater {
     await this.o.restart();
   }
 
-  // The page drives the countdown; if it goes away before, restart without it
+  // An open page asks the person; with no page open nobody is interrupted, so restart
   private watch() {
     setTimeout(() => {
       if (this.step !== "ready" || this.postponed) return;

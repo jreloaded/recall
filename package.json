@@ -1,8 +1,8 @@
 {
   "name": "recall-kb",
-  "version": "0.8.5",
+  "version": "0.9.0",
   "private": true,
-  "description": "Recall: a local MCP server that builds and keeps a Markdown knowledge base true over time, for any AI.",
+  "description": "Recall: a local MCP server that gives AI apps a shared memory, kept as Markdown files on your computer.",
   "license": "Apache-2.0",
   "author": "jreloaded",
   "repository": {

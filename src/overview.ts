@@ -2,6 +2,7 @@
 // Plain data, read fresh from the files on every call
 import { Doc, isOpenBullet } from "./entries.js";
 import { Kb, Page } from "./kb.js";
+import { LABELS } from "./labels.js";
 import { TOP_FILES, topicOf } from "./layout.js";
 import { Options, isKnowledge, openEntries } from "./memory.js";
 import { Issue, lintIssues } from "./tools.js";
@@ -92,6 +93,52 @@ export async function entries(kb: Kb, kind: EntryKind, opts: Options): Promise<E
     groups.set(page.path, g);
   }
   return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.title.localeCompare(b.title));
+}
+
+export interface HistoryEntry {
+  path: string; topic?: string; kind: EntryKind | "fact"; date: string; text: string;
+  // Only for entries that no longer hold: how they ended, when, and what took their place
+  how?: "done" | "decided" | "rejected" | "replaced"; end?: string; by?: string;
+}
+
+const DATED = /^\s*[-*] (~~)?\*\*(\d{4}-\d{2}-\d{2})\*\*[:,]?\s*(.*)$/;
+
+function realDay(d: string): boolean {
+  const t = new Date(`${d}T00:00:00Z`);
+  return !isNaN(t.getTime()) && t.toISOString().startsWith(d);
+}
+
+function endedHow(note: string): HistoryEntry["how"] {
+  const says = (k: "done" | "becameDecision" | "rejectedOn") => Object.values(LABELS).some((l) => note.startsWith(l[k]));
+  return says("done") ? "done" : says("becameDecision") ? "decided" : says("rejectedOn") ? "rejected" : "replaced";
+}
+
+// Every dated entry of the memory, oldest first, also the struck ones: what the timeline draws
+export async function history(kb: Kb, opts: Options): Promise<HistoryEntry[]> {
+  const out: HistoryEntry[] = [];
+  for (const p of (await kb.pages()).filter(isKnowledge)) {
+    const doc = new Doc(p.text);
+    const main = /(^|-)decisions$/.test(p.name) ? "decision" : p.path === "memory/ideas.md" ? "idea" : p.path === "memory/todo.md" ? "todo" : "fact";
+    doc.lines.forEach((line, i) => {
+      const m = i >= doc.bodyStart && DATED.exec(line);
+      if (!m || !realDay(m[2])) return;
+      const section = doc.sectionKindOf(i, opts.lang) ?? main;
+      const e: HistoryEntry = { path: p.path, topic: topicOf(p.path) ?? undefined, kind: section === "rejected" ? "idea" : section === "preference" ? "fact" : section, date: m[2], text: "" };
+      const cut = m[1] ? m[3].lastIndexOf("~~") : -1;
+      e.text = plain(cut < 0 ? m[3] : m[3].slice(0, cut));
+      if (section === "rejected") Object.assign(e, { how: "rejected", end: e.date });
+      if (m[1]) {
+        const note = /\*\((.*?)(\d{4}-\d{2}-\d{2})/.exec(cut < 0 ? "" : m[3].slice(cut));
+        e.how = endedHow(note?.[1] ?? "");
+        if (note && realDay(note[2])) e.end = note[2] < e.date ? e.date : note[2];
+        // Recall writes the new entry right below the old one, on the day the old one ends
+        const next = DATED.exec(doc.lines[i + 1] ?? "");
+        if (e.how === "replaced" && next && next[2] === e.end) e.by = plain(next[3].replace(/~~.*$/, ""));
+      }
+      out.push(e);
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function overview(kb: Kb, opts: Options): Promise<Overview> {

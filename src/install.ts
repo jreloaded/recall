@@ -125,9 +125,9 @@ const RESTARTING: Record<Lang, string> = {
 
 const MESSAGES: Record<Lang, (url: string) => string> = {
   en: (url) =>
-    `Recall is open in your browser. If it did not open, paste this address there:\n\n  ${url}\n\nKeep this window open while you use the dashboard, and close it when you are done:\nyour AI apps keep using Recall without it.`,
+    `Recall is open in your browser. If it did not open, paste this address there:\n\n  ${url}\n\nKeep this window open while you use the dashboard, and close it when you are done:\nyour connected apps keep using Recall without it.`,
   it: (url) =>
-    `Recall è aperto nel browser. Se non si è aperto, incolla lì questo indirizzo:\n\n  ${url}\n\nLascia aperta questa finestra mentre usi la dashboard, e chiudila quando hai finito:\nle tue app di IA continuano a usare Recall anche senza.`,
+    `Recall è aperto nel browser. Se non si è aperto, incolla lì questo indirizzo:\n\n  ${url}\n\nLascia aperta questa finestra mentre usi la dashboard, e chiudila quando hai finito:\nle app collegate continuano a usare Recall anche senza.`,
 };
 
 // browser: false when someone else shows the page (the Tauri window, or a test).

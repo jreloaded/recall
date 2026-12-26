@@ -4,7 +4,9 @@ name: Release
 # the single-file Recall for each system. The dashboard checks an update against the SHA-256 GitHub
 # works out for every file. Every file also gets a fixed name, so .../releases/latest/download/<name>
 # always gives the newest one. The release stays a draft until every file is attached: otherwise the
-# dashboards could find a new version with nothing to install
+# dashboards could find a new version with nothing to install. When GitHub has no free Mac, retry.yml
+# asks again: only the missing file is built, then the release is published. If it gives up, use
+# "Re-run failed jobs" on the run
 on:
   push:
     tags: ["v*"]
@@ -26,6 +28,8 @@ jobs:
     name: Recall for ${{ matrix.system }}
     needs: release
     strategy:
+      # A missing Mac must not stop the other two, or they would have to run again as well
+      fail-fast: false
       matrix:
         include:
           - system: Windows
@@ -61,9 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "build/exe/${{ matrix.file }}" "build/exe/${{ matrix.name }}"
-          # shortcut: 0.8.0 and 0.8.1 only update with a .sha256 file next to the program; delete the next line after 0.8.2
-          node -e "const c=require('crypto'),f=require('fs');f.writeFileSync(process.argv[1]+'.sha256',c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex')+'\n')" "build/exe/${{ matrix.name }}"
-          gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" "build/exe/${{ matrix.name }}.sha256" --clobber
+          gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" --clobber
 
   publish:
     needs: exe

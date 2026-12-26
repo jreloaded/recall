@@ -18,7 +18,7 @@ import { parseLang } from "../src/labels.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
 import { allowed, startHttp } from "../src/http.js";
 import { findSecrets, secretMatches } from "../src/secrets.js";
-import { entries, overview, pageInfo } from "../src/overview.js";
+import { entries, history, overview, pageInfo } from "../src/overview.js";
 import { PAGE } from "../src/dashboard-page.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -694,6 +694,26 @@ describe("overview", () => {
     expect(g.reduce((n, x) => n + x.items.length, 0)).toBe((await overview(kb, EN)).counts.decisions);
   });
 
+  it("history lists every dated entry by date, with how the closed ones ended", async () => {
+    for (const f of ["memory/decisions.md", "memory/ideas.md", "memory/todo.md"]) await fs.rm(path.join(root, f), { force: true });
+    await put("wiki/trip/trip.md", fm + "# Trip\n\n## To do\n- ~~**2026-01-02**: Book the ferry~~ *(done on 2026-01-05)*\n- not dated\n\n## Rejected\n- **2026-01-06**: Fly there\n\n## State\n- **2026-01-07**, two of us\n- **2026-13-45**: no such day\n");
+    await put("wiki/trip/trip-decisions.md", fm + "# Decisions\n\n- ~~**2026-01-01**: Leave in **May**~~ *(superseded on 2026-01-03)*\n- **2026-01-03**: Leave in [[june]]\n- ~~**2026-01-03**: By car~~ *(superseded on 2026-01-08)*\n- **2026-01-04**: Two weeks\n\n## Ideas\n- ~~**2026-01-02**: Naxos~~ *(became a decision on 2026-01-04)*\n- ~~**2026-01-09**: Struck by hand~~\n");
+    await put("memory/preferences.md", fm + "- **2026-01-01**: Window seat\n");
+    const h = await history(kb, EN);
+    expect(h.map((e) => e.date)).toEqual([...h.map((e) => e.date)].sort());
+    const of = (t: string) => { const { path: _, ...e } = h.find((x) => x.text === t)!; return e; };
+    expect(of("Leave in May")).toEqual({ topic: "trip", kind: "decision", date: "2026-01-01", text: "Leave in May", how: "replaced", end: "2026-01-03", by: "Leave in june" });
+    // The entry below is not from the day this one ended: no guess about what replaced it
+    expect(of("By car")).toEqual({ topic: "trip", kind: "decision", date: "2026-01-03", text: "By car", how: "replaced", end: "2026-01-08" });
+    expect(of("Naxos")).toMatchObject({ kind: "idea", how: "decided", end: "2026-01-04" });
+    expect(of("Book the ferry")).toMatchObject({ kind: "todo", how: "done", end: "2026-01-05" });
+    expect(of("Fly there")).toMatchObject({ kind: "idea", how: "rejected", end: "2026-01-06" });
+    expect(of("Struck by hand")).toMatchObject({ how: "replaced" });
+    expect(of("two of us")).toEqual({ topic: "trip", kind: "fact", date: "2026-01-07", text: "two of us" });
+    expect(of("Window seat")).toEqual({ kind: "fact", date: "2026-01-01", text: "Window seat" });
+    expect(h.some((e) => e.text === "no such day" || e.text === "not dated")).toBe(false);
+  });
+
   it("overview leaves index and log out of the graph", async () => {
     await put("wiki/graphify/graphify-notes.md", fm + "[[graphify]] [[missing-page]]\n");
     const o = await overview(kb, EN);
@@ -771,6 +791,8 @@ describe("dashboard api", () => {
   it("overview needs the token and returns the graph", async () => {
     expect((await call("/api/overview", {}, "wrong")).status).toBe(401);
     expect((await (await call("/api/overview")).json()).nodes.length).toBeGreaterThan(0);
+    expect((await call("/api/history", {}, "wrong")).status).toBe(401);
+    expect((await (await call("/api/history")).json()).length).toBeGreaterThan(0);
   });
 
   it("entries come one kind at a time", async () => {
@@ -884,6 +906,11 @@ describe("dashboard api", () => {
     expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
     expect((await (await call("/api/state")).json()).graphStart).toBe("last");
     expect((await post("/api/settings", { graphStart: "x" })).status).toBe(400);
+    expect((await (await call("/api/state")).json()).theme).toBe("auto");
+    expect((await post("/api/settings", { theme: "retro" })).status).toBe(200);
+    expect((await (await call("/api/state")).json()).theme).toBe("retro");
+    expect((await post("/api/settings", { theme: "pink" })).status).toBe(400);
+    expect(await (await call("/")).text()).toContain('<html data-look="retro">');
   });
 
   it("update routes need an updater and the token", async () => {
@@ -912,9 +939,88 @@ describe("dashboard page", () => {
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart", "updLimited", "updThen", "nearbyHelp"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "askUpdate", "askRestart", "later", "restart", "updDone", "noRestart", "updLimited", "updChecking", "nearbyHelp", "timeline", "timeHelp", "themeLead", "retro", "replacedBy", "noHistory"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  // The page's own updView, with fake buttons that say what they would do
+  it("an update never downloads or restarts before the person confirms", () => {
+    const view = /function updView[\s\S]*?\n}\n/.exec(PAGE)![0];
+    const page = (step: string, postponed = false) => new Function(`
+      var U = { step: "${step}", latest: "9.9.9", canInstall: true, page: "p", postponed: ${postponed} }, S = { configured: true, version: "1.0.0" };
+      var L = new Proxy({}, { get: function (_, k) { return function () { return k; }; } });
+      var lost = false, restartWait = 0, checking = false, note = null, offered = false, done = [];
+      function installable() { return U.step === "idle"; }
+      function applyNow() { done.push("apply"); } function restartNow() { done.push("restart"); }
+      function api(m, p) { done.push(p); return Promise.resolve(U); } function showUpdate() {} function checkNow() {} function renderUpd() {} function toast() {}
+      function btn(t, run) { return { run: run }; } var link = btn;
+      ${view}
+      ${/function later[\s\S]*?\n}\n/.exec(PAGE)?.[0] ?? ""}
+      return { view: updView, done: done };`)();
+    for (const p of [page("idle"), page("ready", true)]) {
+      // The link next to the version only opens the window that asks
+      expect(p.view().ask).toBeUndefined();
+      p.view().buttons[0].run();
+      expect(p.done).toEqual([]);
+      expect(p.view().ask.buttons).toHaveLength(2);
+      // "Later" closes it, and the next click asks again
+      p.view().ask.buttons[0].run();
+      expect(p.done.filter((d: string) => d === "apply" || d === "restart")).toEqual([]);
+      expect(p.view().ask).toBeUndefined();
+      p.view().buttons[0].run();
+      p.view().ask.buttons[1].run();
+      expect(p.done.filter((d: string) => d === "apply" || d === "restart")).toHaveLength(1);
+    }
+    // An update that downloaded itself waits as a link: no window opens on its own
+    expect(page("ready").view().ask).toBeUndefined();
+    expect(page("ready").view().buttons).toHaveLength(1);
+    expect(PAGE).not.toContain("countdown");
+  });
+
+  it("the messages about updates say server, not GitHub", () => {
+    const texts = [...PAGE.matchAll(/^    upd\w+: .*$/gm)].map((m) => m[0]);
+    expect(texts.length).toBeGreaterThan(20);
+    expect(texts.filter((t) => t.includes("GitHub"))).toEqual([]);
+  });
+
+  it("every error Recall can show has an Italian text, and none is left over", async () => {
+    const known = Object.keys(new Function(`return ${/errors: ({[\s\S]*?\n    })/.exec(PAGE)![1]}`)());
+    const src = (await Promise.all(["dashboard", "apps", "update"].map((n) => fs.readFile(path.join("src", `${n}.ts`), "utf8")))).join("\n");
+    for (const k of known) expect(src, k).toContain(JSON.stringify(k).slice(1, -1));
+    expect(known).toContain("Write the full path of a folder.");
+  });
+
+  it("timeline: every branch and every cut branch starts from a line that is already there", () => {
+    const layout = new Function(`${/function timeLayout[\s\S]*?\n}\n/.exec(PAGE)![0]}; return timeLayout`)();
+    const e = (date: string, topic?: string, how?: string, end?: string) => ({ date, topic, how, end, kind: "decision", text: date });
+    // The first entry of "site" is already replaced: in the mockup its cut branch hung in the air
+    const list = [e("2026-01-01", "site", "replaced", "2026-01-09"), e("2026-01-02"), e("2026-01-02", undefined, "replaced"), e("2026-01-03", "home"), e("2026-01-03", "home"),
+      e("2026-01-04", "trip", "decided", "2026-01-04"), e("2026-01-05", "site", "replaced", "2026-01-09"), e("2026-01-05", "site", "rejected", "2026-01-05"), e("2026-01-09", "site")];
+    for (const [w, h] of [[900, 600], [300, 200]]) {
+      const t = layout(list, "2026-01-10", w, h, () => 40);
+      for (const l of [t.trunk, ...t.lanes]) {
+        for (const c of l.cuts) {
+          expect(c.x).toBeGreaterThanOrEqual(l.x0);
+          expect(c.x).toBeLessThanOrEqual(l.x1 + 14);
+          expect(c.end).toBeGreaterThan(c.x);
+          if (c.back) expect(c.end).toBeLessThanOrEqual(l.x1 + 14);
+        }
+        for (const y of [l.y, ...l.cuts.map((c: { y: number }) => c.y)]) { expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(t.height); }
+      }
+      // A topic leaves the thick line, never the empty space before it
+      for (const l of t.lanes) expect(l.x0 - 60).toBeGreaterThanOrEqual(t.start);
+      expect(t.lanes.map((l: { topic: string }) => l.topic)).toEqual(["trip", "home", "site"]);
+      expect(t.lanes[1].marks).toMatchObject([{ items: [{}, {}] }]);
+      expect(new Set([t.mid, ...t.lanes.map((l: { y: number }) => l.y)]).size).toBe(4);
+    }
+    expect(layout([e("2026-01-10")], "2026-01-10", 900, 600, () => 40).trunk.marks[0].x).toBe(84);
+    // Three topics months apart share the nearest row; one that runs along all of them goes outside, or on the other side
+    const year = layout([e("2026-01-01", "a"), e("2026-01-02", "long"), e("2026-05-01", "b"), e("2026-09-01", "c"), e("2026-11-01", "long")], "2026-12-01", 900, 600, () => 40);
+    const y = Object.fromEntries(year.lanes.map((l: { topic: string; y: number }) => [l.topic, l.y]));
+    expect(y.a).toBe(y.b);
+    expect(y.b).toBe(y.c);
+    expect(y.long).not.toBe(y.a);
   });
 
   it("page scripts parse, so the template literal did not eat an escape", () => {
