@@ -906,11 +906,13 @@ describe("dashboard api", () => {
     expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
     expect((await (await call("/api/state")).json()).graphStart).toBe("last");
     expect((await post("/api/settings", { graphStart: "x" })).status).toBe(400);
-    expect((await (await call("/api/state")).json()).theme).toBe("auto");
-    expect((await post("/api/settings", { theme: "retro" })).status).toBe(200);
+    // Retro until the person picks another; "auto" is a choice of its own
     expect((await (await call("/api/state")).json()).theme).toBe("retro");
-    expect((await post("/api/settings", { theme: "pink" })).status).toBe(400);
     expect(await (await call("/")).text()).toContain('<html data-look="retro">');
+    expect((await post("/api/settings", { theme: "auto" })).status).toBe(200);
+    expect((await (await call("/api/state")).json()).theme).toBe("auto");
+    expect(await (await call("/")).text()).toContain("<html>");
+    expect((await post("/api/settings", { theme: "pink" })).status).toBe(400);
   });
 
   it("update routes need an updater and the token", async () => {
@@ -991,6 +993,29 @@ describe("dashboard page", () => {
     expect(known).toContain("Write the full path of a folder.");
   });
 
+  const fn = (name: string) => new Function(`${new RegExp(`function ${name}[\\s\\S]*?\\n}\\n`).exec(PAGE)![0]}; return ${name}`)();
+
+  it("graph: showing or hiding a kind leaves the points where they are", () => {
+    const pin = fn("pin");
+    const n = (x?: number) => ({ x, y: x, fx: undefined as number | undefined });
+    const some = [n(1), n(2), n()];
+    pin(some);
+    expect(some.map((o) => o.fx)).toEqual([1, 2, undefined]);
+    // Mostly new points: they all settle together
+    const fresh = [n(1), n(), n()];
+    pin(fresh);
+    expect(fresh.map((o) => o.fx)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("list: pages in sections, each topic with its other pages below it", () => {
+    const n = (id: string, title: string, topic?: string) => ({ id, title, topic, kind: id.split("/")[0], name: id.split("/").pop()!.replace(".md", "") });
+    const groups = fn("listGroups")([n("raw/b.md", "B"), n("wiki/trip/trip-a.md", "A plan", "trip"), n("wiki/trip/trip.md", "Trip", "trip"), n("wiki/home/home.md", "Home", "home"),
+      n("journal/2026-01-01.md", "2026-01-01"), n("journal/2026-01-02.md", "2026-01-02"), n("memory/profile.md", "Profile"), n("wiki/lone/lone-x.md", "Lone x", "lone")]);
+    expect(groups.map((g: { kind: string }) => g.kind)).toEqual(["memory", "wiki", "journal", "raw"]);
+    expect(groups[1].items.map((x: { node: { title: string }; sub: boolean }) => [x.node.title, x.sub])).toEqual([["Home", false], ["Lone x", false], ["Trip", false], ["A plan", true]]);
+    expect(groups[2].items.map((x: { node: { title: string } }) => x.node.title)).toEqual(["2026-01-02", "2026-01-01"]);
+  });
+
   it("timeline: every branch and every cut branch starts from a line that is already there", () => {
     const layout = new Function(`${/function timeLayout[\s\S]*?\n}\n/.exec(PAGE)![0]}; return timeLayout`)();
     const e = (date: string, topic?: string, how?: string, end?: string) => ({ date, topic, how, end, kind: "decision", text: date });
@@ -1027,6 +1052,9 @@ describe("dashboard page", () => {
     const scripts = [...PAGE.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts.length).toBe(2);
     for (const s of scripts) expect(() => new Function(s)).not.toThrow();
+    // The browser owns these names: a var with one of them throws and leaves the page blank
+    const names = [...scripts[1].matchAll(/^var (\w+)/gm)].map((m) => m[1]);
+    expect(names.filter((n) => ["closed", "document", "frames", "history", "length", "location", "navigator", "origin", "parent", "screen", "self", "top", "window"].includes(n))).toEqual([]);
   });
 });
 

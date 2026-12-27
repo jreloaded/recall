@@ -15,7 +15,7 @@ export interface Settings {
   graphStart?: "all" | "last";
   // How the dashboard handles a new version; missing means "auto"
   updates?: UpdateMode;
-  // How the dashboard looks; missing means "auto", the light or dark of the computer
+  // How the dashboard looks; missing means DEFAULT_THEME, "auto" is the light or dark of the computer
   theme?: Theme;
 }
 
@@ -24,6 +24,7 @@ export const UPDATE_MODES: UpdateMode[] = ["auto", "notify", "off"];
 
 export type Theme = "auto" | "light" | "dark" | "retro";
 export const THEMES: Theme[] = ["auto", "light", "dark", "retro"];
+export const DEFAULT_THEME: Theme = "retro";
 
 export const DEFAULT_FOLDER = path.join(os.homedir(), "Documents", "Recall");
 export const DEFAULT_PORT = 7437;

@@ -14,7 +14,7 @@ import { LANGS, Lang, parseLang, systemLang } from "./labels.js";
 // Each language named in itself, so a person finds their own in the list
 const NATIVE: Record<Lang, string> = { en: "English", it: "Italiano" };
 import { FolderState, inspectFolder, moveMemory } from "./relocate.js";
-import { DEFAULT_FOLDER, Settings, THEMES, Theme, UPDATE_MODES, UpdateMode, loadSettings, saveSettings } from "./settings.js";
+import { DEFAULT_FOLDER, DEFAULT_THEME, Settings, THEMES, Theme, UPDATE_MODES, UpdateMode, loadSettings, saveSettings } from "./settings.js";
 import { quote } from "./setup.js";
 import { initIfEmpty } from "./templates.js";
 import { VERSION } from "./server.js";
@@ -90,7 +90,7 @@ async function state(d: Dashboard) {
     claude,
     graphStart: s.graphStart ?? "all",
     updates: s.updates ?? "auto",
-    theme: s.theme ?? "auto",
+    theme: s.theme ?? DEFAULT_THEME,
     settingsFile: d.settingsFile,
     mcpUrl: d.mcpUrl,
     claudeCode: `claude mcp add -s user recall -- ${[d.launch.command, ...d.launch.args].map(quote).join(" ")}`,
@@ -233,8 +233,8 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
   if (req.method === "GET" && url.pathname === "/") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" });
     // The theme goes in before the page is painted, so it never flashes in other colors
-    const theme = await loadSettings(d.settingsFile).then((s) => s.theme, () => undefined);
-    res.end(theme && theme !== "auto" ? PAGE.replace("<html>", `<html data-look="${theme}">`) : PAGE);
+    const theme = await loadSettings(d.settingsFile).then((s) => s.theme ?? DEFAULT_THEME, () => DEFAULT_THEME);
+    res.end(theme !== "auto" ? PAGE.replace("<html>", `<html data-look="${theme}">`) : PAGE);
     return true;
   }
   if (!url.pathname.startsWith("/api/")) return false;

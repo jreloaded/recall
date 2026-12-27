@@ -50,7 +50,7 @@ ${RETRO}  }
   ::selection { background:var(--accent); color:var(--accent-ink); }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .shell { display:flex; min-height:100%; }
-  aside { position:sticky; top:0; height:100vh; overflow:auto; flex:none; width:232px; background:var(--side); border-right:1px solid var(--line); padding:20px 12px; }
+  aside { display:flex; flex-direction:column; position:sticky; top:0; height:100vh; overflow:auto; flex:none; width:232px; background:var(--side); border-right:1px solid var(--line); padding:20px 12px; }
   .brand { padding:0 10px 18px; }
   .brand b { display:block; font-size:17px; font-weight:650; }
   .brand span { color:var(--soft); font-size:13px; }
@@ -101,7 +101,10 @@ ${RETRO}  }
   #toast.show.act { pointer-events:auto; display:flex; align-items:center; gap:14px; }
   #toast button { font:inherit; font-weight:600; color:inherit; background:none; border:1px solid currentColor; border-radius:6px; padding:3px 10px; cursor:pointer; }
   .hidden { display:none !important; }
-  .back { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--accent); background:none; border:0; border-radius:6px; padding:6px 10px; margin:0 0 12px; cursor:pointer; }
+  /* The way out of the settings: arrow and title in one row, with the version below the sections */
+  .back { display:flex; align-items:center; gap:10px; width:100%; text-align:left; font:inherit; font-size:17px; font-weight:650; color:var(--ink); background:none; border:0; border-radius:6px; padding:7px 10px; margin:0 0 14px; cursor:pointer; }
+  .back svg { flex:none; }
+  .back:not(.hidden) ~ .brand { order:1; margin-top:auto; padding:18px 10px 0; }
   .back:hover { background:var(--hover); }
   /* Dashboard view */
   #dash { display:flex; flex-direction:column; height:100%; }
@@ -149,6 +152,10 @@ ${RETRO}  }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
   .col.left { border-right:1px solid var(--line); }
   .col.right { border-left:1px solid var(--line); }
+  .col.left { display:flex; flex-direction:column; padding:0; }
+  #left { flex:1; min-height:0; overflow:auto; padding:16px 14px; }
+  .foot { display:flex; align-items:center; gap:10px; flex:none; margin:6px; padding:9px 8px; font:inherit; font-size:14px; text-align:left; color:var(--ink); background:none; border:0; border-radius:6px; cursor:pointer; }
+  .foot:hover { background:var(--hover); }
   .col h2 { font-size:12.5px; font-weight:600; color:var(--soft); margin:18px 0 6px; padding:0; border:0; }
   .col h2:first-child { margin-top:0; }
   .num { display:flex; justify-content:space-between; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); }
@@ -196,8 +203,18 @@ ${RETRO}  }
   .modes button[aria-pressed=true] { background:var(--accent-soft); font-weight:600; }
   .fit { position:absolute; right:14px; bottom:14px; font-size:13px; padding:5px 12px; }
   .list { position:absolute; inset:44px 0 56px; overflow:auto; padding:0 14px; }
-  .list button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-bottom:1px solid var(--line); padding:7px 4px; cursor:pointer; }
-  .list button:hover { background:var(--hover); }
+  .list details { max-width:760px; }
+  .list details + details { margin-top:14px; }
+  .list summary { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:9px; padding:8px 4px; border-bottom:1px solid var(--line); background:var(--bg); font-size:15px; font-weight:650; cursor:pointer; list-style:none; }
+  .list summary::-webkit-details-marker { display:none; }
+  .list summary::before { content:""; width:6px; height:6px; margin:0 3px 0 2px; border:solid var(--soft); border-width:0 2px 2px 0; transform:rotate(-45deg); transition:transform .15s ease-out; }
+  .list [open] > summary::before { transform:rotate(45deg); }
+  .list summary:hover { background:var(--hover); }
+  .list small { margin-left:auto; padding-left:16px; font-size:12.5px; font-weight:400; color:var(--soft); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .list button { display:flex; align-items:baseline; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-radius:6px; padding:6px 4px 6px 40px; cursor:pointer; }
+  .list button.sub { padding-left:62px; color:var(--soft); }
+  .list button:hover { background:var(--hover); color:var(--ink); }
+  .list button[aria-current=true] { background:var(--accent-soft); color:var(--ink); font-weight:600; }
   .list .dot { background:var(--k); }
   .time { position:absolute; inset:0 0 56px; overflow:auto; scrollbar-width:thin; }
   .time svg { display:block; }
@@ -245,7 +262,8 @@ ${RETRO}  }
   .issue .btn { margin-top:8px; }
   .acts { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  #dash > header .gear { display:flex; padding:6px 8px; }
+  /* Settings sit at the bottom of the left column; on narrow windows, where that column ends the page, in the header */
+  #dash > header .gear { display:none; padding:6px 8px; }
   /* Retro: the graph and the timeline sit in an old monitor, the rest stays plain to read */
   [data-look=retro] .cols { background:var(--side); }
   [data-look=retro] .col { border-color:transparent; }
@@ -266,6 +284,8 @@ ${RETRO}  }
     .stage { flex:none; height:62vh; }
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
+    .foot { display:none; }
+    #dash > header .gear { display:flex; }
     .top { flex-direction:column; gap:2px; right:150px; }
     .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }
@@ -275,7 +295,7 @@ ${RETRO}  }
   @media (max-width: 720px) {
     .shell { flex-direction:column; }
     aside { position:static; height:auto; width:auto; border-right:0; border-bottom:1px solid var(--line); padding:14px 12px 8px; }
-    .brand { padding:0 6px 10px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+    .brand, .back:not(.hidden) ~ .brand { padding:8px 6px 10px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
     .brand #upd { margin-top:0; }
     nav { display:flex; gap:4px; overflow-x:auto; }
     nav button { width:auto; white-space:nowrap; }
@@ -301,10 +321,13 @@ ${RETRO}  }
     <span class="ver" id="ver"></span>
     <div id="upd" class="hidden" role="status" tabindex="-1"></div>
     <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
-    <button type="button" class="btn gear" id="to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg></button>
+    <button type="button" class="btn gear to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg></button>
   </header>
   <div class="cols">
-    <div class="col left" id="left"></div>
+    <div class="col left">
+      <div id="left"></div>
+      <button type="button" class="foot to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg><span id="settings-label"></span></button>
+    </div>
     <div class="stage" id="stage">
       <div id="graph" tabindex="0" role="application"></div>
       <div class="time hidden" id="time" role="group"></div>
@@ -323,8 +346,8 @@ ${RETRO}  }
 </div>
 <div class="shell hidden" id="shell">
   <aside id="side">
+    <button type="button" class="back hidden" id="back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5.5M12 5l-7 7 7 7"/></svg><span id="back-label"></span></button>
     <div class="brand"><b>Recall</b><span id="version"></span></div>
-    <button type="button" class="back hidden" id="back"></button>
     <nav id="nav" aria-label="Sections"></nav>
   </aside>
   <main><div class="page" id="app"></div></main>
@@ -440,10 +463,10 @@ var T = {
     noHistoryHow: "Decisions, ideas and to-dos saved by your connected apps will appear here.",
     themeLead: "Choose the look of this dashboard.",
     themes: {
+      retro: ["Retro", "Amber colors, with the graph and the timeline on an old monitor"],
       auto: ["Automatic", "Light or dark, like the rest of your computer"],
       light: ["Light", ""],
-      dark: ["Dark", ""],
-      retro: ["Retro", "Amber colors, with the graph and the timeline on an old monitor"]
+      dark: ["Dark", ""]
     },
     emptyTitle: "No pages yet",
     emptyHow: "Ask a connected app to remember something about you. The page will appear here.",
@@ -601,10 +624,10 @@ var T = {
     noHistoryHow: "Qui compariranno le decisioni, le idee e le cose da fare salvate dalle app collegate.",
     themeLead: "Scegli l'aspetto della dashboard.",
     themes: {
+      retro: ["Retro", "Colori ambra, con il grafo e la timeline su un vecchio monitor"],
       auto: ["Automatico", "Chiaro o scuro, come il resto del computer"],
       light: ["Chiaro", ""],
-      dark: ["Scuro", ""],
-      retro: ["Retro", "Colori ambra, con il grafo e la timeline su un vecchio monitor"]
+      dark: ["Scuro", ""]
     },
     emptyTitle: "Nessuna pagina",
     emptyHow: "Chiedi a un'app collegata di ricordare qualcosa su di te. La pagina comparirà qui.",
@@ -1231,7 +1254,8 @@ function renderShell() {
   }
   nav.className = "";
   back.className = "back";
-  back.textContent = L.toDash;
+  document.getElementById("back-label").textContent = L.toSettings;
+  ["title", "aria-label"].forEach(function (a) { back.setAttribute(a, L.toDash); });
   back.onclick = function () { location.hash = ""; };
   Object.keys(PAGES).forEach(function (id) {
     var b = el("button", { type: "button", text: L.sections[id] });
@@ -1312,7 +1336,8 @@ function loadOverview() {
 }
 
 function renderDash() {
-  ["title", "aria-label"].forEach(function (a) { document.getElementById("to-settings").setAttribute(a, L.toSettings); });
+  ["title", "aria-label"].forEach(function (a) { document.querySelector(".gear").setAttribute(a, L.toSettings); });
+  document.getElementById("settings-label").textContent = L.toSettings;
   document.getElementById("ver").textContent = "v" + S.version;
   document.getElementById("search").placeholder = L.search;
   document.getElementById("search").setAttribute("aria-label", L.search);
@@ -1366,6 +1391,7 @@ function renderLeft() {
 
 // Which list the right column shows, marked in the left one
 function markLeft() {
+  [].forEach.call(document.querySelectorAll("#list button"), function (b) { b.setAttribute("aria-current", b.getAttribute("data-id") === sel ? "true" : "false"); });
   [].forEach.call(document.querySelectorAll("#left button.num"), function (b) { b.setAttribute("aria-current", rightView === "list:" + b.getAttribute("data-key") ? "true" : "false"); });
   [].forEach.call(document.querySelectorAll("#time .ev"), function (g) { g.setAttribute("class", "ev" + (rightView === "time" && picked.indexOf(g.getAttribute("data-id")) >= 0 ? " on" : "")); });
 }
@@ -1565,6 +1591,8 @@ function renderModes() {
   lg.textContent = "";
   lg.setAttribute("role", "group");
   lg.setAttribute("aria-label", L.legendLabel);
+  // The list has its own sections, all always there
+  if (mode === "list") return;
   var kinds = mode === "timeline"
     ? ["decision", "idea", "todo", "fact"].filter(function (k) { return H && H.some(function (e) { return e.kind === k; }); })
     : ["memory", "wiki", "journal", "raw", "other"].filter(function (k) { return O.nodes.some(function (n) { return n.kind === k; }); });
@@ -1597,6 +1625,15 @@ function neighbours(id) {
     if (other && out.indexOf(other) < 0) out.push(other);
   });
   return out;
+}
+
+// New data restarts the graph's physics at full force: without a pin every click on the legend would
+// move all the points and turn them for seconds. The points already placed stay, only new ones find
+// their place; when most are new they all settle together. Freed when the graph is still
+function pin(list) {
+  var placed = list.filter(function (n) { return n.x !== undefined; });
+  var keep = placed.length * 2 > list.length;
+  list.forEach(function (n) { n.fx = keep ? n.x : undefined; n.fy = keep ? n.y : undefined; });
 }
 
 function renderGraph() {
@@ -1648,6 +1685,7 @@ function renderGraph() {
     links: O.edges.filter(function (e) { return ids[e[0]] && ids[e[1]]; }).map(function (e) { return { source: e[0], target: e[1] }; })
   };
   if (!G) makeGraph(graph);
+  pin(data.nodes);
   // Same pages and links as last time (back on the window, after a dismiss): leave the graph as the person left it
   var shape = (focused() ? "near" : mode) + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
   if (shape === lastShape) {
@@ -1671,7 +1709,7 @@ var keyNav = false;    // the last input came from the keyboard, not the mouse
 
 function caption() {
   var s = mode === "overview" ? sel : null, all = O.nodes.length, q = document.getElementById("search").value.trim().toLowerCase();
-  var n = mode === "list" ? O.nodes.filter(function (x) { return !hidden[x.kind] && matches(x, q); }).length : visible().length;
+  var n = mode === "list" ? O.nodes.filter(function (x) { return matches(x, q); }).length : visible().length;
   var c = document.getElementById("caption");
   if (mode === "timeline") {
     c.textContent = H ? L.entries(H.filter(function (e) { return !hidden[e.kind]; }).length) : L.loading;
@@ -1769,7 +1807,7 @@ function makeGraph(box) {
     .warmupTicks(80)
     .cooldownTime(4000)
     .maxZoom(4)
-    .onEngineStop(function () { if (fitSoon) { fitSoon = false; fit(null); } });
+    .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); if (fitSoon) { fitSoon = false; fit(null); } });
   // Pages with no links would drift to the edges: a pull to the middle keeps them in view, stronger
   // for them than for linked pages, which their links already hold
   var pulled = [];
@@ -1951,7 +1989,8 @@ function renderTime() {
   var above = document.querySelector("#stage .top");
   box.style.top = above.offsetTop + above.offsetHeight + 10 + "px";
   function nameWidth(id) { return topicName(id).length * 7.5; }
-  var w = box.clientWidth, h = box.clientHeight - 24, t = timeLayout(list, localDay(0), w, h, nameWidth);
+  // clientWidth rounds up: half a pixel too much is enough for both scrollbars to flash
+  var w = box.clientWidth - 1, h = box.clientHeight - 24, t = timeLayout(list, localDay(0), w, h, nameWidth);
   // A sideways scrollbar takes some height
   if (t.width > w) t = timeLayout(list, localDay(0), w, h - 12, nameWidth);
   var lines = svg("g"), marks = svg("g"), names = svg("g");
@@ -2051,16 +2090,41 @@ new ResizeObserver(function () {
   }, 100);
 }).observe(document.getElementById("time"));
 
+// The pages by kind. Under Topics each topic starts with its main page and the others follow, marked sub
+function listGroups(list) {
+  var main = {};
+  list.forEach(function (n) { if (n.topic && n.name === n.topic) main[n.topic] = n; });
+  function key(n) { return main[n.topic] || n; }
+  return ["memory", "wiki", "journal", "raw", "other"].map(function (kind) {
+    var items = list.filter(function (n) { return n.kind === kind; }).sort(function (a, b) {
+      if (kind === "journal") return b.name.localeCompare(a.name);
+      var x = key(a), y = key(b);
+      return x === y ? (b === x) - (a === x) || a.title.localeCompare(b.title) : x.title.localeCompare(y.title) || x.id.localeCompare(y.id);
+    });
+    return { kind: kind, items: items.map(function (n) { return { node: n, sub: key(n) !== n }; }) };
+  }).filter(function (g) { return g.items.length; });
+}
+
+// The sections of the list the person has closed; the long, less used ones start closed
+var shut = { journal: true, raw: true };
 function renderList() {
   var list = document.getElementById("list");
   var q = document.getElementById("search").value.trim().toLowerCase();
   list.textContent = "";
   caption();
-  O.nodes.slice().sort(function (a, b) { return a.title.localeCompare(b.title); })
-    .filter(function (n) { return !hidden[n.kind] && matches(n, q); })
-    .forEach(function (n) {
-      list.appendChild(el("button", { type: "button", on: { click: function () { select(n.id); } } }, [el("span", { className: "dot", style: "--k:var(--k-" + n.kind + ")" }), n.title]));
-    });
+  var groups = listGroups(O.nodes.filter(function (n) { return matches(n, q); }));
+  if (!groups.length) list.appendChild(el("p", { className: "more", text: L.noResults }));
+  groups.forEach(function (g) {
+    // While searching every match shows, also in the closed sections
+    var d = el("details", { open: !!q || !shut[g.kind] }, [
+      el("summary", {}, [el("span", { className: "dot", style: "--k:var(--k-" + g.kind + ")" }), L.kinds[g.kind], el("small", { text: String(g.items.length) })])
+    ].concat(g.items.map(function (x) {
+      return el("button", { type: "button", className: x.sub ? "sub" : "", "data-id": x.node.id, "aria-current": x.node.id === sel ? "true" : "false", on: { click: function () { select(x.node.id); } } },
+        [x.node.title, x.node.updated && g.kind !== "journal" ? el("small", { text: when(x.node.updated) }) : null]);
+    })));
+    d.querySelector("summary").addEventListener("click", function () { if (!q) shut[g.kind] = d.open; });
+    list.appendChild(d);
+  });
 }
 
 // Arrow keys walk along the links: the neighbour closest to the arrow's direction
@@ -2085,7 +2149,13 @@ document.getElementById("graph").addEventListener("keydown", function (e) {
     announce();
   } else if (e.key === "Enter" && cursor) { e.preventDefault(); select(cursor); }
 });
-document.addEventListener("keydown", function (e) { if (e.key !== "Escape") return; if (sel) select(null); else if (rightView === "time") closeMoment(); });
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  // In a field or in the update window Esc has its own meaning
+  if (location.hash === "#settings") { if (S && S.configured && !e.target.closest("input[type=text], select, dialog")) location.hash = ""; }
+  else if (sel) select(null);
+  else if (rightView === "time") closeMoment();
+});
 document.getElementById("graph").addEventListener("focus", redraw);
 document.addEventListener("pointerdown", function () { keyNav = false; }, true);
 document.getElementById("fit").addEventListener("click", function () { fit(null); });
@@ -2138,8 +2208,8 @@ document.getElementById("graph").addEventListener("blur", redraw);
     // In the list the matches are the rows below, so Enter opens the first
     else if (e.key === "Enter" && mode === "list" && O) {
       var q = input.value.trim().toLowerCase();
-      var first = q && O.nodes.filter(function (n) { return matches(n, q) && !hidden[n.kind]; })[0];
-      if (first) pick(first.id);
+      var first = q && document.querySelector("#list button");
+      if (first) pick(first.getAttribute("data-id"));
     }
     // Esc here only clears the search: the open page stays open
     if (e.key === "Escape") { e.stopPropagation(); input.value = ""; found = []; close(); if (mode === "list") renderList(); }
@@ -2148,7 +2218,7 @@ document.getElementById("graph").addEventListener("blur", redraw);
   input.addEventListener("focus", function () { if (input.value.trim() && mode !== "list") input.dispatchEvent(new Event("input")); });
 })();
 
-document.getElementById("to-settings").addEventListener("click", function () { location.hash = "settings"; });
+[].forEach.call(document.querySelectorAll(".to-settings"), function (b) { b.addEventListener("click", function () { location.hash = "settings"; }); });
 window.addEventListener("hashchange", function () { if (S) render(); });
 // Back on the window: read the memory again, an AI may have saved something meanwhile
 window.addEventListener("focus", function () {
