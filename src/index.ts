@@ -11,6 +11,7 @@ import { setup } from "./setup.js";
 import { DEFAULT_FOLDER, DEFAULT_PORT, loadSettings, settingsFile } from "./settings.js";
 import { HOST, startHttp } from "./http.js";
 import { installedExe, installedIsNewer, isSea, openDashboard, runAndWait, selfInstall } from "./install.js";
+import { addLauncher } from "./launcher.js";
 import { selfLaunch } from "./setup.js";
 
 const USAGE = `Usage:
@@ -76,6 +77,8 @@ async function main() {
     // A newer Recall is already installed: open that one, in this same window
     if (isSea() && (await installedIsNewer())) return runAndWait(installedExe(), process.argv.slice(2));
     const launch = isSea() ? { command: await selfInstall(), args: [] } : selfLaunch();
+    // Not awaited: Recall works the same without its entry among the apps
+    if (isSea()) void addLauncher(launch.command).catch((e) => console.error(`Recall is not among your apps: ${(e as Error).message}`));
     await openDashboard(launch, !process.argv.includes("--no-browser"), process.argv.includes("--resume"));
     return;
   }

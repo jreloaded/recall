@@ -3,7 +3,10 @@
 // the address after #, so it never reaches a server log. Three views in one page: the dashboard
 // (graph or timeline in the middle, numbers left, activity right), the settings (laid out like Obsidian's) and
 // the welcome on first start. force-graph is inlined, so the page works offline
+import { ICON, ICON_SMALL } from "./icon.js";
 import { FORCE_GRAPH } from "./vendor/force-graph.js";
+
+const LOGO = ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" ');
 
 // The colors of each theme. A theme works on the whole page and on the small samples in the settings
 const LIGHT = `    color-scheme:light; --num:inherit; --trunk:#8a8f8c;
@@ -32,6 +35,7 @@ export const PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Recall</title>
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ICON_SMALL)}">
 <style>
   :root, [data-look=light] {
 ${LIGHT}  }
@@ -51,8 +55,10 @@ ${RETRO}  }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .shell { display:flex; min-height:100%; }
   aside { display:flex; flex-direction:column; position:sticky; top:0; height:100vh; overflow:auto; flex:none; width:232px; background:var(--side); border-right:1px solid var(--line); padding:20px 12px; }
-  .brand { padding:0 10px 18px; }
-  .brand b { display:block; font-size:17px; font-weight:650; }
+  .logo { flex:none; width:32px; height:32px; }
+  .brand { display:grid; grid-template-columns:32px 1fr; column-gap:10px; align-items:center; padding:0 10px 18px; }
+  .brand .logo { grid-row:1 / 3; }
+  .brand b { font-size:17px; font-weight:650; line-height:1.2; }
   .brand span { color:var(--soft); font-size:13px; }
   nav button { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-radius:6px; padding:6px 10px; margin:1px 0; cursor:pointer; }
   nav button:hover { background:var(--hover); }
@@ -109,6 +115,7 @@ ${RETRO}  }
   /* Dashboard view */
   #dash { display:flex; flex-direction:column; height:100%; }
   #dash > header { display:flex; align-items:center; gap:16px; height:48px; padding:0 16px; border-bottom:1px solid var(--line); flex:none; }
+  #dash > header .logo { width:28px; height:28px; margin-right:-6px; }
   #dash > header b { font-size:16px; font-weight:650; }
   .search { position:relative; flex:0 1 320px; margin-left:auto; }
   .search input { width:100%; }
@@ -126,7 +133,7 @@ ${RETRO}  }
   #upd .spin { animation:upd-spin .9s linear infinite; }
   #upd .btn { font-size:13px; padding:2px 10px; }
   #upd .dot { width:8px; height:8px; margin-right:-4px; border-radius:50%; background:var(--accent); }
-  .brand #upd { flex-wrap:wrap; margin-top:10px; }
+  .brand #upd { grid-column:1 / -1; flex-wrap:wrap; margin-top:10px; }
   /* The window that asks before an update, then follows it. The line is the one of the timeline */
   #upd-ask { width:min(420px, calc(100% - 32px)); padding:22px 24px 20px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); box-shadow:var(--shadow); outline:none; }
   #upd-ask[open] { animation:upd-up .22s cubic-bezier(.2,.8,.2,1); }
@@ -331,7 +338,7 @@ ${RETRO}  }
   @media (max-width: 720px) {
     .shell { flex-direction:column; }
     aside { position:static; height:auto; width:auto; border-right:0; border-bottom:1px solid var(--line); padding:14px 12px 8px; }
-    .brand, .back:not(.hidden) ~ .brand { padding:8px 6px 10px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+    .brand, .back:not(.hidden) ~ .brand { padding:8px 6px 10px; display:flex; flex-wrap:wrap; gap:4px 10px; }
     .brand #upd { margin-top:0; }
     nav { display:flex; gap:4px; overflow-x:auto; }
     nav button { width:auto; white-space:nowrap; }
@@ -353,7 +360,7 @@ ${RETRO}  }
 <body>
 <div id="dash" class="hidden">
   <header>
-    <b>Recall</b>
+    ${LOGO}<b>Recall</b>
     <span class="ver" id="ver"></span>
     <div id="upd" class="hidden" role="status" tabindex="-1"></div>
     <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
@@ -385,7 +392,7 @@ ${RETRO}  }
 <div class="shell hidden" id="shell">
   <aside id="side">
     <button type="button" class="back hidden" id="back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5.5M12 5l-7 7 7 7"/></svg><span id="back-label"></span></button>
-    <div class="brand"><b>Recall</b><span id="version"></span></div>
+    <div class="brand">${LOGO}<b>Recall</b><span id="version"></span></div>
     <nav id="nav" aria-label="Sections"></nav>
   </aside>
   <main><div class="page" id="app"></div></main>

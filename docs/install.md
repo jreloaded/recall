@@ -27,7 +27,7 @@ Recall copies itself to `%LOCALAPPDATA%\Programs\Recall`, so you can delete the 
 3. macOS blocks it the first time because Recall is not signed yet. Open System Settings, Privacy & Security, scroll down, click "Allow Anyway", then paste the line again and choose "Open".
 4. Recall opens its page in your browser: continue from step 3 of Windows.
 
-Recall copies itself to `~/Library/Application Support/Recall/bin`.
+Recall copies itself to `~/Library/Application Support/Recall/bin` and adds Recall, with its icon, to the Applications folder in your home. From then on open it from there or with Spotlight: it starts in a Terminal window.
 
 ### Linux
 
@@ -38,13 +38,13 @@ Recall copies itself to `~/Library/Application Support/Recall/bin`.
    chmod +x ~/Downloads/recall-linux-x64 && ~/Downloads/recall-linux-x64
    ```
 
-3. Recall opens its page in your browser: continue from step 3 of Windows. Start it from a terminal, not with a double-click in the file manager: without a terminal Recall thinks an AI app started it and waits for one.
+3. Recall opens its page in your browser: continue from step 3 of Windows. Start the downloaded file from a terminal, not with a double-click in the file manager: without a terminal Recall thinks an AI app started it and waits for one.
 
-Recall copies itself to `~/.local/share/recall/bin`.
+Recall copies itself to `~/.local/share/recall/bin` and adds itself, with its icon, to the apps menu. From then on open it from there.
 
 ## The dashboard
 
-Open Recall again (the same file, or the copy it installed) whenever you want to:
+Open Recall again (the same file on Windows, Recall among your apps on macOS and Linux) whenever you want to:
 
 - see where your memory is and how many pages it has;
 - change folder: if the new folder is empty Recall can move your memory there (it copies everything, checks it, then removes the old copy), or start a new one. It never mixes two memories;

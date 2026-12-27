@@ -20,6 +20,7 @@ import { allowed, startHttp } from "../src/http.js";
 import { findSecrets, secretMatches } from "../src/secrets.js";
 import { entries, history, overview, pageInfo } from "../src/overview.js";
 import { PAGE } from "../src/dashboard-page.js";
+import { ICON, ICON_SMALL } from "../src/icon.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const EN = { lang: "en" as const };
@@ -938,6 +939,12 @@ describe("dashboard page", () => {
     expect(urls.filter((u) => !u.startsWith("http://www.w3.org/") && !u.startsWith(own))).toEqual([]);
     expect(PAGE).not.toMatch(/<link[^>]+stylesheet/i);
     expect(PAGE).not.toMatch(/<\/script>[\s\S]*<\/script>[\s\S]*<\/script>[\s\S]*<\/script>/); // two scripts: the library and ours
+  });
+
+  it("the page carries its own icon: in the browser tab and next to the name", () => {
+    const tab = /<link rel="icon" href="data:image\/svg\+xml,([^"]+)">/.exec(PAGE)!;
+    expect(decodeURIComponent(tab[1])).toBe(ICON_SMALL);
+    expect(PAGE.split(ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" ')).length - 1).toBe(2);
   });
 
   it("page has every label in both languages", () => {

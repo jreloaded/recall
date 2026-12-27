@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -6,6 +7,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startHttp } from "../src/http.js";
 import { installedExe, installedIsNewer, openDashboard } from "../src/install.js";
+import { ICON } from "../src/icon.js";
+import { addLauncher, desktopEntry } from "../src/launcher.js";
 import { saveSettings } from "../src/settings.js";
 import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, swapIn } from "../src/update.js";
 
@@ -297,4 +300,38 @@ describe("start and resume", () => {
       s?.close();
     }
   });
+});
+
+describe("launcher", () => {
+  it("on Linux it adds Recall with its icon to the apps menu", async () => {
+    const exe = path.join(dir, "recall");
+    await addLauncher(exe, path.join(dir, "applications"), "linux");
+    const icon = path.join(dir, "recall.svg");
+    expect(await fs.readFile(path.join(dir, "applications", "recall.desktop"), "utf8")).toBe(desktopEntry(exe, icon));
+    expect(await fs.readFile(icon, "utf8")).toBe(ICON);
+  });
+
+  it("the Linux entry survives odd characters in the path", () => {
+    const line = (exe: string) => /^Exec=(.*)$/m.exec(desktopEntry(exe, "/i.svg"))![1];
+    expect(line("/home/a b/recall")).toBe('"/home/a b/recall" dashboard');
+    expect(line('/a"$5%/recall')).toBe('"/a\\\\"\\\\$5%%/recall" dashboard');
+  });
+
+  // Only a Mac has the tools that make the app
+  it.runIf(process.platform === "darwin")("on macOS it makes Recall.app, native and with its icon", async () => {
+    const exe = path.join(dir, "it's a bin", "recall");
+    await fs.mkdir(path.dirname(exe));
+    const png = await fs.readFile("assets/mac.png");
+    await addLauncher(exe, path.join(dir, "Applications"), "darwin", () => png);
+    const app = path.join(dir, "Applications", "Recall.app");
+    // A native program inside: with only a script, a Mac may ask to install Rosetta
+    const [program] = await fs.readdir(path.join(app, "Contents", "MacOS"));
+    expect(execFileSync("lipo", ["-archs", path.join(app, "Contents", "MacOS", program)], { encoding: "utf8" })).toContain("arm64");
+    // Where macOS keeps an icon set by hand
+    expect((await fs.stat(path.join(app, "Icon\r"))).isFile()).toBe(true);
+    // Made once: the next start leaves it alone
+    const made = (await fs.stat(app)).birthtimeMs;
+    await addLauncher(exe, path.join(dir, "Applications"), "darwin");
+    expect((await fs.stat(app)).birthtimeMs).toBe(made);
+  }, 60000);
 });
