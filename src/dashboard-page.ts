@@ -239,9 +239,9 @@ ${RETRO}  }
   .leaf.later { opacity:.2; }
   .zone { position:absolute; left:0; right:0; pointer-events:none; }
   .zone span { position:sticky; left:14px; padding:2px 6px; margin-left:8px; font-family:var(--num); font-size:12px; color:var(--soft); background:var(--bg); }
-  .axis { position:sticky; top:0; height:30px; z-index:1; background:var(--bg); color:var(--soft); font-family:var(--num); font-size:12px; line-height:26px; font-variant-numeric:tabular-nums; }
+  .axis { position:sticky; top:0; height:30px; cursor:ew-resize; touch-action:none; user-select:none; z-index:1; background:var(--bg); color:var(--soft); font-family:var(--num); font-size:12px; line-height:26px; font-variant-numeric:tabular-nums; }
   .axis :is(span, .flag) { position:absolute; top:2px; transform:translateX(-50%); white-space:nowrap; pointer-events:none; }
-  .axis input { position:absolute; top:0; height:30px; margin:0; opacity:0; cursor:ew-resize; }
+  .axis input { position:absolute; opacity:0; pointer-events:none; }
   .axis .flag { padding:0 9px; border-radius:6px; font-weight:600; color:var(--accent-ink); background:var(--accent); }
   .axis input:focus-visible + .flag { outline:2px solid var(--ink); outline-offset:1px; }
   .tip { position:absolute; z-index:4; width:max-content; max-width:min(340px, calc(100% - 20px)); padding:10px 12px; border:1px solid var(--field-line); border-radius:8px; background:var(--side); box-shadow:var(--shadow); font-size:13px; line-height:1.4; pointer-events:none; }
@@ -1784,18 +1784,19 @@ var lastShape = null;
 var inGraph = {};      // ids the graph shows right now
 var keyNav = false;    // the last input came from the keyboard, not the mouse
 
-function caption() {
+// tallest: as it is for today, with the help, so the timeline leaves enough room for it
+function caption(tallest) {
   var s = mode === "overview" ? sel : null, all = O.nodes.length, q = document.getElementById("search").value.trim().toLowerCase();
   var n = mode === "list" ? O.nodes.filter(function (x) { return matches(x, q); }).length : visible().length;
   var c = document.getElementById("caption");
   if (mode === "timeline") {
     c.textContent = H ? "" : L.loading;
     if (!H || !H.length) return;
-    var day = asOf || localDay(0), all = timeList(), now = all.filter(function (e) { return holdsOn(e, day); });
-    c.appendChild(el("strong", { text: asOf ? L.wasOn(longDay(asOf)) + ":" : L.isNow + ":" }));
-    c.appendChild(document.createTextNode(" " + L.holding(now.length, asOf ? now.filter(function (e) { return !holdsOn(e, localDay(0)); }).length : 0) + " "));
-    if (asOf) c.appendChild(el("button", { type: "button", className: "linkish", text: L.toToday, on: { click: function () { backToToday(); } } }));
-    c.appendChild(el("span", { className: "help", text: L.timeHelp }));
+    var past = tallest ? null : asOf, day = past || localDay(0), all = timeList(), now = all.filter(function (e) { return holdsOn(e, day); });
+    c.appendChild(el("strong", { text: (past ? L.wasOn(longDay(past)) : L.isNow) + ":" }));
+    c.appendChild(document.createTextNode(" " + L.holding(now.length, past ? now.filter(function (e) { return !holdsOn(e, localDay(0)); }).length : 0) + " "));
+    if (past) c.appendChild(el("button", { type: "button", className: "linkish", text: L.toToday, on: { click: function () { backToToday(); } } }));
+    else c.appendChild(el("span", { className: "help", text: L.timeHelp }));
     return;
   }
   c.textContent = focused() ? L.showing.near(nameOf(sel))
@@ -2006,6 +2007,11 @@ function timeLayout(list, today, width, height) {
   return { start: days[0].x - 48, width: total, height: full, mid: mid, now: now, label: label, days: days, up: open.concat(back), down: down };
 }
 
+// The day closest to a point of the dates, which are not all as far apart
+function nearestDay(days, x) {
+  return days.reduce(function (best, d, i) { return Math.abs(d.x - x) < Math.abs(days[best].x - x) ? i : best; }, 0);
+}
+
 // Each kind has its own shape too, not only a color
 function kindColor(kind) { return "var(--k-" + { decision: "memory", idea: "journal", todo: "wiki", fact: "other" }[kind] + ")"; }
 function shape(kind, x, y, r) {
@@ -2038,7 +2044,7 @@ function renderTime() {
     api("GET", "/api/history").then(function (h) { H = h; if (mode === "timeline") { renderModes(); renderGraph(); if (rightView === "time") showMoment(false); } }).catch(function (e) { toast(e.message, true); });
     return;
   }
-  caption();
+  caption(true);
   var focus = box.contains(document.activeElement) && document.activeElement.getAttribute("data-id");
   box.textContent = "";
   var list = timeList();
@@ -2062,9 +2068,9 @@ function renderTime() {
   var lines = svg("g"), marks = svg("g"), plot = el("div", { className: "plot" + (timeDraw ? " draw" : ""), style: "width:" + t.width + "px;height:" + t.height + "px" });
   timeDraw = false;
 
-  function line(cls, d, color, x) {
+  function line(d, color, x) {
     // A dark edge, so where two lines cross one passes over the other
-    lines.append(svg("path", { "class": "edge", d: d }), svg("path", { "class": "way " + cls, d: d, pathLength: 1, style: "stroke:" + color + ";--at:" + (x / t.width).toFixed(2) }));
+    lines.append(svg("path", { "class": "edge", d: d }), svg("path", { "class": "way", d: d, pathLength: 1, style: "stroke:" + color + ";--at:" + (x / t.width).toFixed(2) }));
     return lines.lastChild;
   }
   // Clicked, a mark opens its entries on the right; under the mouse or the focus it says them in short
@@ -2084,7 +2090,7 @@ function renderTime() {
     var e = b.items[0], many = b.items.length > 1, r = b.open ? Math.min(40, t.now + 22 - b.x) : Math.min(40, (b.end - b.x) / 2), c = many ? "var(--soft)" : kindColor(e.kind), id = "up|" + entryId(e);
     var d = "M" + b.x + " " + t.mid + "C" + (b.x + r * .5) + " " + t.mid + " " + (b.x + r * .2) + " " + b.y + " " + (b.x + r) + " " + b.y;
     d += b.open ? "H" + (t.now + 22) : "H" + (b.end - r) + "C" + (b.end - r * .2) + " " + b.y + " " + (b.end - r * .5) + " " + t.mid + " " + b.end + " " + t.mid;
-    var way = line(b.open ? "" : "back", d, c, b.x), title = many ? L.stillOpen : L.entryKind[e.kind] + ", " + dayName(e.date);
+    var way = line(d, c, b.x), title = many ? L.stillOpen : L.entryKind[e.kind] + ", " + dayName(e.date);
     if (b.open) {
       if (!many) marks.append(shape(e.kind, t.now + 26, b.y, 5));
       plot.appendChild(live(el("button", { type: "button", className: "ev leaf", "data-day": e.date, style: "left:" + (t.now + 38) + "px;top:" + (b.y - 11) + "px;width:" + (t.width - t.now - 44) + "px", text: many ? L.olderOpen(b.items.length) : e.text }), id, t.now + 1, title, b.items, way));
@@ -2095,7 +2101,7 @@ function renderTime() {
   });
   t.down.slice().sort(function (a, b) { return b.row - a.row; }).forEach(function (b) {
     var e = b.items[0], X = b.x + 24, day = e.end || e.date;
-    var way = line("cut", "M" + b.x + " " + t.mid + "C" + (b.x + 12) + " " + t.mid + " " + (b.x + 3) + " " + b.y + " " + X + " " + b.y, "var(--bad)", b.x);
+    var way = line("M" + b.x + " " + t.mid + "C" + (b.x + 12) + " " + t.mid + " " + (b.x + 3) + " " + b.y + " " + X + " " + b.y, "var(--bad)", b.x);
     lines.append(svg("path", { "class": "cross", d: "M" + (X - 4) + " " + (b.y - 4) + "l8 8m0 -8l-8 8" }));
     plot.appendChild(live(el("button", { type: "button", className: "ev leaf old", "data-day": day, style: "left:" + (b.x + 34) + "px;top:" + (b.y - 11) + "px;width:" + t.label + "px" }, [el("span", { text: (e.by ? L.wasIs : "") + e.text }), el("small", { text: e.by ? L.nowIs + e.by : L.ended[e.how](dayName(day)) })]), "down|" + entryId(e), b.x + 1, L.entryKind[e.kind] + ", " + dayName(e.date), b.items, way));
   });
@@ -2114,13 +2120,14 @@ function renderTime() {
   if (t.up.length) plot.appendChild(el("div", { className: "zone", style: "top:2px" }, [el("span", { text: L.above })]));
   if (t.down.length) plot.appendChild(el("div", { className: "zone", style: "bottom:4px" }, [el("span", { text: L.below })]));
 
-  // The dates are a slider: the days are all as far apart, so its steps fall on them
+  // The dates are a slider. It answers the keyboard by itself; the mouse and the finger need nearestDay
   var last = t.days.length - 1, flag = el("b", { className: "flag", "aria-hidden": "true" });
-  var range = el("input", { type: "range", min: 0, max: last, value: last, "aria-label": L.goBack, style: "left:" + (t.days[0].x - 8) + "px;width:" + (t.now - t.days[0].x + 16) + "px" });
+  var range = el("input", { type: "range", min: 0, max: last, value: last, "aria-label": L.goBack });
   var axis = el("div", { className: "axis", style: "width:" + t.width + "px" }, t.days.map(function (d, i) { return el("span", { style: "left:" + d.x + "px", text: i === last ? L.today : dayName(d.date) }); }).concat([range, flag]));
   function goTo(i, tell) {
     var d = t.days[i];
     asOf = i === last ? null : d.date;
+    caption();
     range.value = i;
     range.setAttribute("aria-valuetext", asOf ? longDay(asOf) : L.today);
     flag.textContent = asOf ? dayName(asOf) : L.today;
@@ -2131,7 +2138,6 @@ function renderTime() {
     veil.setAttribute("width", asOf ? t.width - d.x : 0);
     [].forEach.call(plot.querySelectorAll(".leaf"), function (x) { x.classList.toggle("later", !!asOf && x.getAttribute("data-day") > asOf); });
     if (!tell) return;
-    caption();
     if (!asOf) return pickedMark === "asof" ? closeMoment(true) : null;
     // The memory of that day, to read on the right
     picked = list.filter(function (e) { return holdsOn(e, asOf); }).reverse().map(entryId);
@@ -2139,6 +2145,13 @@ function renderTime() {
     showMoment(false);
   }
   range.addEventListener("input", function () { goTo(+range.value, true); });
+  function drag(e) {
+    var i = nearestDay(t.days, e.clientX - axis.getBoundingClientRect().left);
+    if (i !== +range.value) goTo(i, true);
+  }
+  axis.addEventListener("pointerdown", function (e) { if (e.button) return; axis.setPointerCapture(e.pointerId); drag(e); });
+  axis.addEventListener("pointermove", function (e) { if (axis.hasPointerCapture(e.pointerId)) drag(e); });
+  axis.addEventListener("pointerup", function () { range.focus({ preventScroll: true }); });
   var at = last;
   while (asOf && at > 0 && t.days[at].date > asOf) at--;
   goTo(at, pickedMark === "asof" && rightView === "time");
@@ -2247,7 +2260,7 @@ new ResizeObserver(function () {
 document.getElementById("about").addEventListener("change", function () {
   about = this.value === "all" ? null : this.value.slice(1);
   timeBack = 0; timeTop = null;
-  renderTime();
+  renderGraph();
 });
 
 // The pages by kind. Under Topics each topic starts with its main page and the others follow, marked sub

@@ -1077,6 +1077,17 @@ describe("dashboard page", () => {
       }
     });
 
+    it("a click on a date picks that date, also when some days are further apart", () => {
+      const nearest = fn("nearestDay");
+      const list = ["01", "02", "03", "04", "05", "06", "07"].map((d) => e(`2026-01-${d}`, "decision", "replaced", `2026-01-${d}`));
+      const { days } = layout(list, "2026-01-08", 760, 430);
+      const gaps = days.slice(1).map((d, i) => d.x - days[i].x);
+      expect(Math.max(...gaps)).toBeGreaterThan(Math.min(...gaps) + 50);
+      days.forEach((d, i) => { for (const off of [-20, 0, 20]) expect(nearest(days, d.x + off)).toBe(i); });
+      expect(nearest(days, -500)).toBe(0);
+      expect(nearest(days, 99999)).toBe(days.length - 1);
+    });
+
     it("one entry saved today is enough", () => {
       const t = layout([e("2026-01-10")], "2026-01-10", 900, 600);
       expect(t.days).toMatchObject([{ x: t.now, items: [{}] }]);
