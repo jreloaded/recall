@@ -906,7 +906,7 @@ describe("dashboard api", () => {
     expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
     expect((await (await call("/api/state")).json()).graphStart).toBe("last");
     expect((await post("/api/settings", { graphStart: "x" })).status).toBe(400);
-    // Retro until the person picks another; "auto" is a choice of its own
+    // Nexus, saved as retro, until the person picks another; "auto" is a choice of its own
     expect((await (await call("/api/state")).json()).theme).toBe("retro");
     expect(await (await call("/")).text()).toContain('<html data-look="retro">');
     expect((await post("/api/settings", { theme: "auto" })).status).toBe(200);
@@ -1016,42 +1016,93 @@ describe("dashboard page", () => {
     expect(groups[2].items.map((x: { node: { title: string } }) => x.node.title)).toEqual(["2026-01-02", "2026-01-01"]);
   });
 
-  it("timeline: every branch and every cut branch starts from a line that is already there", () => {
-    const layout = new Function(`${/function timeLayout[\s\S]*?\n}\n/.exec(PAGE)![0]}; return timeLayout`)();
-    const e = (date: string, topic?: string, how?: string, end?: string) => ({ date, topic, how, end, kind: "decision", text: date });
-    // The first entry of "site" is already replaced: in the mockup its cut branch hung in the air
-    const list = [e("2026-01-01", "site", "replaced", "2026-01-09"), e("2026-01-02"), e("2026-01-02", undefined, "replaced"), e("2026-01-03", "home"), e("2026-01-03", "home"),
-      e("2026-01-04", "trip", "decided", "2026-01-04"), e("2026-01-05", "site", "replaced", "2026-01-09"), e("2026-01-05", "site", "rejected", "2026-01-05"), e("2026-01-09", "site")];
-    for (const [w, h] of [[900, 600], [300, 200]]) {
-      const t = layout(list, "2026-01-10", w, h, () => 40);
-      for (const l of [t.trunk, ...t.lanes]) {
-        for (const c of l.cuts) {
-          expect(c.x).toBeGreaterThanOrEqual(l.x0);
-          expect(c.x).toBeLessThanOrEqual(l.x1 + 14);
-          expect(c.end).toBeGreaterThan(c.x);
-          if (c.back) expect(c.end).toBeLessThanOrEqual(l.x1 + 14);
-        }
-        for (const y of [l.y, ...l.cuts.map((c: { y: number }) => c.y)]) { expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(t.height); }
+  describe("timeline", () => {
+    type Branch = { x: number; end: number; y: number; items: Array<{ text: string }>; open?: boolean };
+    type Layout = { start: number; width: number; height: number; mid: number; now: number; days: Array<{ date: string; x: number; items: unknown[] }>; up: Branch[]; down: Branch[] };
+    const layout: (list: unknown[], today: string, w: number, h: number) => Layout = fn("timeLayout");
+    const e = (date: string, kind = "decision", how?: string, end?: string) => ({ date, kind, how, end, text: `${kind} ${date} ${how}` });
+
+    it("the line has a point for every day, open things go up to today, dropped choices leave below on the day they ended", () => {
+      const t = layout([e("2026-01-01", "decision", "replaced", "2026-01-09"), e("2026-01-02", "idea"), e("2026-01-02", "idea", "decided", "2026-01-05"), e("2026-01-05", "todo", "done", "2026-01-05"), e("2026-01-09"), e("2026-01-09", "idea", "rejected")], "2026-01-10", 1200, 600);
+      expect(t.days.map((d) => [d.date, d.items.length])).toEqual([["2026-01-01", 1], ["2026-01-02", 2], ["2026-01-05", 1], ["2026-01-09", 2], ["2026-01-10", 0]]);
+      const x = Object.fromEntries(t.days.map((d) => [d.date, d.x]));
+      expect(t.now).toBe(x["2026-01-10"]);
+      expect(t.up.find((b) => b.open)).toMatchObject({ x: x["2026-01-02"], end: t.now });
+      // An idea that became a decision comes back to the line on that day, also when it is the same day
+      const back = t.up.filter((b) => !b.open);
+      expect(back.map((b) => b.end)).toEqual([x["2026-01-05"], x["2026-01-05"]]);
+      for (const b of back) expect(b.x).toBeLessThan(b.end);
+      // One saved and decided on the very first day still leaves from the line
+      const first = layout([e("2026-01-01", "idea", "decided", "2026-01-01")], "2026-01-10", 340, 300);
+      expect(first.up[0].x).toBeGreaterThanOrEqual(first.start);
+      expect(first.start).toBeGreaterThan(0);
+      expect(t.down.map((b) => b.x)).toEqual([x["2026-01-09"], x["2026-01-09"]]);
+      for (const b of t.up) expect(b.y).toBeLessThan(t.mid);
+      for (const b of t.down) expect(b.y).toBeGreaterThan(t.mid);
+    });
+
+    it("texts never cover each other and everything stays inside, with much or little room", () => {
+      const list = [];
+      for (let i = 1; i < 28; i++) {
+        const d = `2026-01-${String(i).padStart(2, "0")}`;
+        list.push(e(d), e(d, "idea"), e(d, "decision", "replaced", d), e(d, "idea", "decided", `2026-01-${String(Math.min(28, i + 3)).padStart(2, "0")}`));
       }
-      // A topic leaves the thick line, never the empty space before it
-      for (const l of t.lanes) expect(l.x0 - 60).toBeGreaterThanOrEqual(t.start);
-      expect(t.lanes.map((l: { topic: string }) => l.topic)).toEqual(["trip", "home", "site"]);
-      expect(t.lanes[1].marks).toMatchObject([{ items: [{}, {}] }]);
-      expect(new Set([t.mid, ...t.lanes.map((l: { y: number }) => l.y)]).size).toBe(4);
-    }
-    expect(layout([e("2026-01-10")], "2026-01-10", 900, 600, () => 40).trunk.marks[0].x).toBe(84);
-    // Three topics months apart share the nearest row; one that runs along all of them goes outside, or on the other side
-    const year = layout([e("2026-01-01", "a"), e("2026-01-02", "long"), e("2026-05-01", "b"), e("2026-09-01", "c"), e("2026-11-01", "long")], "2026-12-01", 900, 600, () => 40);
-    const y = Object.fromEntries(year.lanes.map((l: { topic: string; y: number }) => [l.topic, l.y]));
-    expect(y.a).toBe(y.b);
-    expect(y.b).toBe(y.c);
-    expect(y.long).not.toBe(y.a);
+      for (const [w, h] of [[1200, 600], [340, 300]]) {
+        const t = layout(list, "2026-01-30", w, h);
+        for (const side of [t.up, t.down]) for (const p of side) {
+          expect(p.y).toBeGreaterThan(8);
+          expect(p.y).toBeLessThan(t.height - 8);
+          for (const q of side) if (p !== q && p.y === q.y) expect(p.end < q.x || q.end < p.x).toBe(true);
+        }
+        for (const p of t.down) expect(p.end).toBeLessThanOrEqual(t.width);
+        // Too many open things: the oldest share one branch and none is lost
+        const open = t.up.filter((b) => b.open);
+        expect(open.reduce((n, b) => n + b.items.length, 0)).toBe(27);
+        expect(open.length).toBeLessThan(27);
+        expect(t.days.every((d, i) => !i || d.x - t.days[i - 1].x >= 50)).toBe(true);
+      }
+    });
+
+    it("a change every day for months does not go down like a staircase", () => {
+      const list = [];
+      for (let i = 0; i < 90; i++) {
+        const d = (n: number) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10);
+        list.push(e(d(i), "decision", "replaced", d(i + 1)), e(d(i), "idea", "decided", d(i + 4)));
+      }
+      const t = layout(list, "2026-04-10", 1200, 600);
+      expect(t.height).toBe(600);
+      for (const b of t.down) for (const o of t.down) {
+        // A newer branch goes down only through free room, never through the text of an older one
+        if (o.x > b.x && o.x < b.end) expect(o.y).toBeLessThan(b.y);
+      }
+    });
+
+    it("one entry saved today is enough", () => {
+      const t = layout([e("2026-01-10")], "2026-01-10", 900, 600);
+      expect(t.days).toMatchObject([{ x: t.now, items: [{}] }]);
+      expect(t.now).toBeGreaterThan(0);
+    });
+
+    it("knows what was true on a day in the past", () => {
+      const holds = fn("holdsOn");
+      expect(holds(e("2026-01-05"), "2026-01-04")).toBe(false);
+      expect(holds(e("2026-01-05"), "2026-01-05")).toBe(true);
+      expect(holds(e("2026-01-01", "decision", "replaced", "2026-01-09"), "2026-01-08")).toBe(true);
+      expect(holds(e("2026-01-01", "decision", "replaced", "2026-01-09"), "2026-01-09")).toBe(false);
+      expect(holds(e("2026-01-01", "idea", "rejected"), "2026-01-01")).toBe(false);
+    });
   });
 
   it("page scripts parse, so the template literal did not eat an escape", () => {
     const scripts = [...PAGE.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts.length).toBe(2);
     for (const s of scripts) expect(() => new Function(s)).not.toThrow();
+    // A text given twice silently replaces the first one
+    for (const lang of ["en", "it"]) {
+      const keys = [...new RegExp(`\\n  ${lang}: \\{\\n([\\s\\S]*?)\\n  \\}`).exec(PAGE)![1].matchAll(/^    (\w+):/gm)].map((m) => m[1]);
+      expect(keys.length).toBeGreaterThan(50);
+      expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+    }
     // The browser owns these names: a var with one of them throws and leaves the page blank
     const names = [...scripts[1].matchAll(/^var (\w+)/gm)].map((m) => m[1]);
     expect(names.filter((n) => ["closed", "document", "frames", "history", "length", "location", "navigator", "origin", "parent", "screen", "self", "top", "window"].includes(n))).toEqual([]);

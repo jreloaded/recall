@@ -217,14 +217,47 @@ ${RETRO}  }
   .list button[aria-current=true] { background:var(--accent-soft); color:var(--ink); font-weight:600; }
   .list .dot { background:var(--k); }
   .time { position:absolute; inset:0 0 56px; overflow:auto; scrollbar-width:thin; }
-  .time svg { display:block; }
-  .time text { fill:var(--ink); font-size:13px; paint-order:stroke; stroke:var(--bg); stroke-width:5px; stroke-linejoin:round; }
-  .time .count { stroke:none; font-family:var(--num); font-size:12px; font-weight:600; text-anchor:middle; fill:var(--bg); }
-  .time .count.open { fill:var(--ink); }
-  .time .branch { fill:none; stroke:var(--trunk); stroke-width:2; }
-  .time .cut { stroke-dasharray:4 4; }
-  .axis { position:sticky; top:0; height:22px; z-index:1; background:var(--bg); color:var(--soft); font-family:var(--num); font-size:12px; line-height:20px; font-variant-numeric:tabular-nums; }
-  .axis span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+  .plot { position:relative; }
+  .plot svg { display:block; }
+  .time .count { font-family:var(--num); font-size:12px; font-weight:600; text-anchor:middle; fill:var(--bg); }
+  .time :is(.way, .edge, .glow, .cursor, .cross) { fill:none; }
+  .time .way { stroke-width:2; }
+  .time .edge { stroke:var(--bg); stroke-width:6; }
+  .time .trunk { stroke:var(--trunk); stroke-width:5; stroke-linecap:round; }
+  .time .glow { stroke:var(--trunk); stroke-width:15; stroke-linecap:round; opacity:.16; }
+  .time .day { stroke:var(--line); stroke-dasharray:2 6; }
+  .time .cross { stroke:var(--bad); stroke-width:2.2; stroke-linecap:round; }
+  .time .way.on { stroke-width:4; }
+  .time .veil { fill:var(--bg); opacity:.76; pointer-events:none; }
+  .time .cursor { stroke:var(--ink); stroke-width:1.5; pointer-events:none; }
+  .leaf { position:absolute; display:block; height:22px; padding:0 6px; font:inherit; font-size:13px; line-height:22px; text-align:left; color:var(--ink); background:none; border:0; border-radius:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:opacity .15s; }
+  .leaf.old { height:40px; line-height:19px; }
+  .leaf :is(span, small) { display:block; font-size:inherit; overflow:hidden; text-overflow:ellipsis; }
+  .leaf span { color:var(--soft); }
+  .leaf:hover, .leaf.on { background:var(--hover); }
+  .leaf:focus-visible { outline:2px solid var(--accent); }
+  .leaf.later { opacity:.2; }
+  .zone { position:absolute; left:0; right:0; pointer-events:none; }
+  .zone span { position:sticky; left:14px; padding:2px 6px; margin-left:8px; font-family:var(--num); font-size:12px; color:var(--soft); background:var(--bg); }
+  .axis { position:sticky; top:0; height:30px; z-index:1; background:var(--bg); color:var(--soft); font-family:var(--num); font-size:12px; line-height:26px; font-variant-numeric:tabular-nums; }
+  .axis :is(span, .flag) { position:absolute; top:2px; transform:translateX(-50%); white-space:nowrap; pointer-events:none; }
+  .axis input { position:absolute; top:0; height:30px; margin:0; opacity:0; cursor:ew-resize; }
+  .axis .flag { padding:0 9px; border-radius:6px; font-weight:600; color:var(--accent-ink); background:var(--accent); }
+  .axis input:focus-visible + .flag { outline:2px solid var(--ink); outline-offset:1px; }
+  .tip { position:absolute; z-index:4; width:max-content; max-width:min(340px, calc(100% - 20px)); padding:10px 12px; border:1px solid var(--field-line); border-radius:8px; background:var(--side); box-shadow:var(--shadow); font-size:13px; line-height:1.4; pointer-events:none; }
+  .tip p { margin:5px 0 0; }
+  .tip small { display:block; margin-top:5px; font-size:12.5px; color:var(--soft); }
+  .bottom select { font-size:13px; padding-top:5px; padding-bottom:5px; max-width:220px; }
+  .caption strong { color:var(--ink); }
+  .caption .linkish { pointer-events:auto; }
+  /* The lines grow from the past to today, once */
+  @media (prefers-reduced-motion: no-preference) {
+    .draw .way { stroke-dasharray:1; animation:grow .7s calc(var(--at) * .6s) ease-out backwards; }
+    .draw .trunk { animation-duration:.9s; animation-timing-function:linear; }
+    .draw :is(.leaf, .cross) { animation:show .3s .9s backwards; }
+  }
+  @keyframes grow { from { stroke-dashoffset:1; } }
+  @keyframes show { from { opacity:0; } }
   .ev { cursor:pointer; }
   .ev:focus { outline:none; }
   .ev .halo { fill:transparent; stroke:none; stroke-width:2; }
@@ -264,7 +297,7 @@ ${RETRO}  }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   /* Settings sit at the bottom of the left column; on narrow windows, where that column ends the page, in the header */
   #dash > header .gear { display:none; padding:6px 8px; }
-  /* Retro: the graph and the timeline sit in an old monitor, the rest stays plain to read */
+  /* Nexus, saved as retro: the graph and the timeline sit in an old monitor, the rest stays plain to read */
   [data-look=retro] .cols { background:var(--side); }
   [data-look=retro] .col { border-color:transparent; }
   [data-look=retro] .stage { margin:12px 0; border:9px solid #0b0703; border-radius:30px; outline:1px solid var(--line); background:var(--bg); box-shadow:inset 0 0 70px rgba(255,150,50,.13); }
@@ -273,7 +306,9 @@ ${RETRO}  }
   [data-look=retro] .top { left:22px; right:22px; top:12px; }
   [data-look=retro] .bottom { left:22px; bottom:18px; }
   [data-look=retro] .fit { right:22px; bottom:18px; }
-  [data-look=retro] .time { bottom:64px; }
+  /* Squared like the paper of an old plotter, with lines that shine */
+  [data-look=retro] .plot { background:linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 24px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 100%; --grid:rgba(255,184,101,.05); }
+  [data-look=retro] .time .way { filter:drop-shadow(0 0 3px rgba(255,170,80,.55)); }
   [data-look=retro] :is(.btn, .modes, .search input) { border-radius:12px; }
   [data-look=retro] #upd-ask { border:8px solid #0b0703; border-radius:28px; outline:1px solid var(--line); background:repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px) var(--bg); box-shadow:inset 0 0 70px rgba(255,150,50,.16), 0 14px 40px rgba(0,0,0,.6); }
   [data-look=retro] #upd-ask::backdrop { background:rgba(8,4,0,.66); }
@@ -282,6 +317,7 @@ ${RETRO}  }
   @media (max-width: 900px) {
     .cols { display:flex; flex-direction:column; overflow:auto; }
     .stage { flex:none; height:62vh; }
+    .stage:has(#time:not(.hidden)) { height:82vh; }
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
     .foot { display:none; }
@@ -333,10 +369,12 @@ ${RETRO}  }
       <div class="time hidden" id="time" role="group"></div>
       <div class="list hidden" id="list"></div>
       <div class="empty hidden" id="empty"></div>
+      <div class="tip hidden" id="tip" aria-hidden="true"></div>
       <div class="top"><div class="caption" id="caption"></div><div class="legend" id="legend"></div></div>
       <div class="bottom">
         <div class="modes" id="modes"></div>
         <label class="near hidden" id="near-label"><input type="checkbox" id="near"><span id="near-text"></span></label>
+        <select id="about" class="hidden"></select>
       </div>
       <button type="button" class="btn fit hidden" id="fit"></button>
     </div>
@@ -452,7 +490,21 @@ var T = {
     graphHelp: "Each dot is a page, and lines are links. Click a dot to open the page.",
     kindOf: { memory: "General", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 link" : n + " links"); },
-    timeHelp: "The thick line is your general memory, the branches are topics. A cross marks a choice that no longer applies. Click a mark to read it.",
+    timeHelp: "The line is what holds. Above it are the things still open, below it the choices you dropped. Drag the date to go back to a past day.",
+    isNow: "Your memory today",
+    wasOn: function (d) { return "Your memory on " + d; },
+    holding: function (n, m) { return n + (n === 1 ? " entry holds" : " entries hold") + (m ? ", " + m + " changed later" : "") + "."; },
+    toToday: "Back to today",
+    goBack: "Day to look at",
+    above: "Still open",
+    below: "Dropped",
+    stillOpen: "Still open",
+    olderOpen: function (n) { return n + " more, older"; },
+    othersToo: function (n) { return "and " + n + " more"; },
+    wasIs: "Before: ",
+    nowIs: "Now: ",
+    topic: "Topic",
+    allTopics: "All topics",
     timeLabel: "Timeline of the memory. Arrow keys move between the marks, Enter opens one.",
     entries: function (n) { return n === 1 ? "1 entry" : n + " entries"; },
     entryKind: { decision: "Decision", idea: "Idea", todo: "To do", fact: "Fact or preference" },
@@ -463,7 +515,7 @@ var T = {
     noHistoryHow: "Decisions, ideas and to-dos saved by your connected apps will appear here.",
     themeLead: "Choose the look of this dashboard.",
     themes: {
-      retro: ["Retro", "Amber colors, with the graph and the timeline on an old monitor"],
+      retro: ["Nexus", "Amber colors, with the graph and the timeline on an old monitor"],
       auto: ["Automatic", "Light or dark, like the rest of your computer"],
       light: ["Light", ""],
       dark: ["Dark", ""]
@@ -613,7 +665,21 @@ var T = {
     graphHelp: "Ogni punto è una pagina, le linee sono i collegamenti. Fai clic su un punto per aprire la pagina.",
     kindOf: { memory: "Generale", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 collegamento" : n + " collegamenti"); },
-    timeHelp: "La linea spessa è la memoria generale, i rami sono gli argomenti. La X indica una scelta non più valida. Fai clic su un punto per leggerlo.",
+    timeHelp: "La linea è quello che vale. Sopra ci sono le cose ancora aperte, sotto le scelte abbandonate. Trascina la data per tornare a un giorno passato.",
+    isNow: "La tua memoria oggi",
+    wasOn: function (d) { return "La tua memoria di " + d; },
+    holding: function (n, m) { return n + (n === 1 ? " voce valida" : " voci valide") + (m ? ", " + m + (m === 1 ? " poi cambiata" : " poi cambiate") : "") + "."; },
+    toToday: "Torna a oggi",
+    goBack: "Giorno da guardare",
+    above: "Ancora aperte",
+    below: "Abbandonate",
+    stillOpen: "Ancora aperte",
+    olderOpen: function (n) { return "Altre " + n + ", meno recenti"; },
+    othersToo: function (n) { return n === 1 ? "e un'altra" : "e altre " + n; },
+    wasIs: "Prima: ",
+    nowIs: "Ora: ",
+    topic: "Argomento",
+    allTopics: "Tutti gli argomenti",
     timeLabel: "Timeline della memoria. Le frecce passano da un punto all'altro, Invio lo apre.",
     entries: function (n) { return n === 1 ? "1 voce" : n + " voci"; },
     entryKind: { decision: "Decisione", idea: "Idea", todo: "Da fare", fact: "Fatto o preferenza" },
@@ -624,7 +690,7 @@ var T = {
     noHistoryHow: "Qui compariranno le decisioni, le idee e le cose da fare salvate dalle app collegate.",
     themeLead: "Scegli l'aspetto della dashboard.",
     themes: {
-      retro: ["Retro", "Colori ambra, con il grafo e la timeline su un vecchio monitor"],
+      retro: ["Nexus", "Colori ambra, con il grafo e la timeline su un vecchio monitor"],
       auto: ["Automatico", "Chiaro o scuro, come il resto del computer"],
       light: ["Chiaro", ""],
       dark: ["Scuro", ""]
@@ -1293,7 +1359,9 @@ var hover = null;
 var started = false;   // the graph start option applies once per page load
 var rightView = "activity";
 var H = null;          // what /api/history returned; null after a reload, until the timeline asks again
-var picked = [];       // the entries of the mark open in the right column
+var picked = [];       // the entries open in the right column, with the mark they come from and its title
+var pickedMark = null;
+var pickedTitle = "";
 var opener = null;     // what had focus before the panel opened
 var nodes = {};        // id to the node object force-graph moves around
 var known = {};        // titles of pages the graph leaves out (index, log), learnt from the panel
@@ -1393,7 +1461,7 @@ function renderLeft() {
 function markLeft() {
   [].forEach.call(document.querySelectorAll("#list button"), function (b) { b.setAttribute("aria-current", b.getAttribute("data-id") === sel ? "true" : "false"); });
   [].forEach.call(document.querySelectorAll("#left button.num"), function (b) { b.setAttribute("aria-current", rightView === "list:" + b.getAttribute("data-key") ? "true" : "false"); });
-  [].forEach.call(document.querySelectorAll("#time .ev"), function (g) { g.setAttribute("class", "ev" + (rightView === "time" && picked.indexOf(g.getAttribute("data-id")) >= 0 ? " on" : "")); });
+  [].forEach.call(document.querySelectorAll("#time [data-id]"), function (g) { g.classList.toggle("on", rightView === "time" && pickedMark === g.getAttribute("data-id")); });
 }
 
 var MAIN = ["secret", "broken-link", "orphan", "old-idea", "to-ingest", "stale"];
@@ -1587,6 +1655,14 @@ function renderModes() {
   document.getElementById("near-label").className = "near" + (mode !== "overview" ? " hidden" : "");
   document.getElementById("near-text").textContent = L.nearby;
   document.getElementById("near").checked = near;
+  var menu = document.getElementById("about"), count = {};
+  menu.className = mode === "timeline" && H && H.length ? "" : "hidden";
+  menu.setAttribute("aria-label", L.topic);
+  menu.textContent = "";
+  (H || []).forEach(function (e) { count[e.topic || ""] = (count[e.topic || ""] || 0) + 1; });
+  if (about !== null && !count[about]) about = null;
+  menu.appendChild(el("option", { value: "all", text: L.allTopics }));
+  Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).forEach(function (k) { menu.appendChild(el("option", { value: "." + k, text: topicName(k) + " (" + count[k] + ")", selected: about === k })); });
   var lg = document.getElementById("legend");
   lg.textContent = "";
   lg.setAttribute("role", "group");
@@ -1647,6 +1723,7 @@ function renderGraph() {
   document.getElementById("time").className = "time" + (mode === "timeline" ? "" : " hidden");
   if (mode === "timeline") {
     graph.className = "hidden"; list.className = "list hidden";
+    if (shownMode !== mode) timeDraw = true;
     shownMode = mode;
     renderTime();
     return;
@@ -1712,8 +1789,13 @@ function caption() {
   var n = mode === "list" ? O.nodes.filter(function (x) { return matches(x, q); }).length : visible().length;
   var c = document.getElementById("caption");
   if (mode === "timeline") {
-    c.textContent = H ? L.entries(H.filter(function (e) { return !hidden[e.kind]; }).length) : L.loading;
-    if (H && H.length) c.appendChild(el("span", { className: "help", text: L.timeHelp }));
+    c.textContent = H ? "" : L.loading;
+    if (!H || !H.length) return;
+    var day = asOf || localDay(0), all = timeList(), now = all.filter(function (e) { return holdsOn(e, day); });
+    c.appendChild(el("strong", { text: asOf ? L.wasOn(longDay(asOf)) + ":" : L.isNow + ":" }));
+    c.appendChild(document.createTextNode(" " + L.holding(now.length, asOf ? now.filter(function (e) { return !holdsOn(e, localDay(0)); }).length : 0) + " "));
+    if (asOf) c.appendChild(el("button", { type: "button", className: "linkish", text: L.toToday, on: { click: function () { backToToday(); } } }));
+    c.appendChild(el("span", { className: "help", text: L.timeHelp }));
     return;
   }
   c.textContent = focused() ? L.showing.near(nameOf(sel))
@@ -1847,115 +1929,90 @@ function announce() {
 }
 
 // ---------- timeline ----------
-// The thick line is the general memory and each topic is a branch that leaves it with its first entry.
-// One mark per topic and day. An entry that no longer holds sits on a cut branch, from the day it was
-// written to the day it ended; an idea that became a decision comes back to its branch
+// The line in the middle is what holds, one point per day with something saved. Above it leave the things
+// still open, up to today or back to the line once decided or done; below it the choices that were
+// dropped, on the day they were
 
 function entryId(e) { return e.path + "|" + e.date + "|" + e.text; }
 function topicName(id) { var t = O.topics.filter(function (x) { return x.name === id; })[0]; return id ? (t ? t.title : id) : L.kinds.memory; }
 function dayName(d) { return new Date(d + "T12:00:00").toLocaleDateString(S.lang, { day: "numeric", month: "short", year: d.slice(0, 4) === localDay(0).slice(0, 4) ? undefined : "numeric" }); }
+function longDay(d) { return new Date(d + "T12:00:00").toLocaleDateString(S.lang, { weekday: "long", day: "numeric", month: "long", year: d.slice(0, 4) === localDay(0).slice(0, 4) ? undefined : "numeric" }); }
 
-// Where everything goes, in pixels; no page in here, so the tests can run it. Entries come oldest first,
-// nameWidth gives the room a topic's name takes after its branch
-function timeLayout(list, today, width, height, nameWidth) {
-  var LEFT = 84, RIGHT = 60, TRACK = 26;
-  function day(d) { return Date.parse(d + "T00:00:00Z") / 864e5; }
-  var first = Math.min(day(list[0].date), day(today)), last = day(today);
-  list.forEach(function (e) { last = Math.max(last, day(e.end || e.date)); });
-  var span = Math.max(1, last - first);
-  // shortcut: past about 3 years the days get closer than a mark is wide, add a period picker by then
-  var step = Math.max((width - LEFT - RIGHT) / span, Math.min(26, 30000 / span));
-  function X(d) { return LEFT + (day(d) - first) * step; }
-  var trunk = { topic: "", marks: [], cuts: [] }, by = { "": trunk }, lanes = [];
-  function put(groups, key, e) {
-    var g = groups.filter(function (x) { return x.key === key; })[0];
-    if (!g) groups.push(g = { key: key, x: X(e.date), items: [] });
-    g.items.push(e);
-    return g;
-  }
+// Was the entry true at the end of that day?
+function holdsOn(e, day) { return e.date <= day && (!e.how || (e.end || e.date) > day); }
+
+// Where everything goes, in pixels; no page in here, so the tests can run it. Entries come oldest first
+function timeLayout(list, today, width, height) {
+  var LEFT = 64, RIGHT = Math.min(370, Math.max(180, width * .34)), STEP = 52, UP = 25, DOWN = 46, label = Math.min(290, RIGHT - 44);
+  // Only days when something happened, as far apart as possible: empty weeks would take most of the room
+  var dates = [today];
+  list.forEach(function (e) { [e.date, e.end].forEach(function (d) { if (d && dates.indexOf(d) < 0) dates.push(d); }); });
+  dates.sort();
+  var n = dates.length - 1, step = n ? Math.max(STEP, (width - LEFT - RIGHT) / n) : 0, most = Math.max(3, Math.floor((height - 100) * .4 / DOWN));
+  // From today back. Dropped choices close in time go one under the other; when they would get too deep
+  // the older days move further left, where the rows start again from the top
+  var past = 0, deep = 0, edge = 0, at = {};
+  dates.slice().reverse().forEach(function (d, i) {
+    var here = list.filter(function (e) { return (e.how === "replaced" || e.how === "rejected") && (e.end || e.date) === d; }).length;
+    if (i) past += step;
+    if (here) {
+      var clear = edge + label + 46;
+      if (deep && past < clear && deep + here > most) past = clear;
+      if (past >= clear) deep = 0;
+      deep += here;
+      edge = past;
+    }
+    at[d] = past;
+  });
+  var total = Math.max(width, LEFT + past + RIGHT), now = total - RIGHT;
+  var days = dates.map(function (d) { return { date: d, x: now - at[d], items: list.filter(function (e) { return e.date === d; }) }; });
+  function X(d) { return days[dates.indexOf(d)].x; }
+  var open = [], back = [], down = [];
   list.forEach(function (e) {
-    var l = by[e.topic || ""];
-    if (!l) lanes.push(l = by[e.topic] = { topic: e.topic, marks: [], cuts: [], x0: X(e.date) });
-    if (!e.how || e.how === "done") { put(l.marks, e.date, e); l.x1 = X(e.date); return; }
-    // Entries that ended the same way on the same day share one cut branch, from the oldest of them
-    var g = put(l.cuts, e.how + (e.end || e.date), e);
-    g.back = e.how === "decided";
-    g.end = Math.max(g.end || 0, X(e.end || e.date), X(e.date) + (g.back ? 52 : 34));
-    l.x1 = Math.max(l.x1 || 0, g.back ? g.end : X(e.date));
+    var from = X(e.date), to = X(e.end || e.date);
+    if (e.how === "replaced" || e.how === "rejected") down.push({ x: to, end: to + 34 + label, items: [e] });
+    else if (e.how) back.push({ x: Math.min(from, to - 44), end: to, items: [e], back: true });
+    else if (e.kind === "idea" || e.kind === "todo") open.push({ x: from, end: now, items: [e], open: true });
   });
-  // Cut branches of one topic stack up when they overlap, three at most
-  [trunk].concat(lanes).forEach(function (l) {
-    var free = [];
-    l.cuts.sort(function (a, b) { return a.x - b.x; }).forEach(function (c) {
-      var t = 0;
-      while (t < 2 && free[t] > c.x) t++;
-      free[t] = c.end + 24;
-      c.track = t + 1;
+  // Newest nearest to the line and each older one outside those it overlaps, so a branch on its way out
+  // never runs through the text of another. The ones that come back stay low, under the open ones
+  function pack(all) {
+    var rows = 0, done = [];
+    all.sort(function (a, b) { return !!a.open - !!b.open || b.x - a.x; }).forEach(function (b) {
+      b.row = 0;
+      var near = done.filter(function (o) { return o.x <= b.end + 10 && b.x <= o.end + 10; });
+      // One that comes back has no text to protect: the lowest free row will do
+      if (b.back) while (near.some(function (o) { return o.row === b.row; })) b.row++;
+      else near.forEach(function (o) { b.row = Math.max(b.row, o.row + 1); });
+      done.push(b);
+      rows = Math.max(rows, b.row + 1);
     });
-    l.tracks = Math.min(3, free.length);
-  });
-  // Newest first, each topic just outside the newer ones it overlaps in time: so no branch crosses another
-  // one on its way out, and topics from different periods share a row
-  var rows = { "-1": [], "1": [] };
-  function rowFor(l, dir) {
-    var n = 0;
-    rows[dir].forEach(function (row, i) { if (row.lanes.some(function (o) { return o.x0 - 60 < l.x1 + 30 + nameWidth(l.topic); })) n = i + 1; });
-    return n;
+    return rows;
   }
-  lanes.reverse().sort(function (a, b) { return b.x0 - a.x0; });
-  lanes.forEach(function (l) {
-    l.dir = rowFor(l, -1) <= rowFor(l, 1) ? -1 : 1;
-    var n = rowFor(l, l.dir), row = rows[l.dir][n] || (rows[l.dir][n] = { lanes: [], tracks: 0 });
-    row.lanes.push(l);
-    row.tracks = Math.max(row.tracks, l.tracks);
-  });
-  var every = rows[-1].concat(rows[1]), tracks = every.reduce(function (n, w) { return n + w.tracks; }, trunk.tracks);
-  var gap = Math.max(54, Math.min(120, (height - 60 - tracks * TRACK) / (every.length + 1)));
-  function stack(dir, at) {
-    rows[dir].forEach(function (row) {
-      at += gap;
-      row.lanes.forEach(function (l) { l.y = dir * at; });
-      at += row.tracks * TRACK;
-    });
-    return at;
+  var below = pack(down), above = pack(open.concat(back)), fits = Math.max(4, Math.floor((height - 100 - below * DOWN) / UP));
+  if (above > fits && open.length > 3) {
+    // Not enough room: the oldest open things share the outermost branch
+    open.sort(function (a, b) { return b.x - a.x; });
+    var rest = open.splice(Math.max(2, open.length - (above - fits) - 1));
+    open.push({ x: rest[rest.length - 1].x, end: now, open: true, items: rest.map(function (b) { return b.items[0]; }) });
+    above = pack(open.concat(back));
   }
-  var up = stack(-1, trunk.tracks * TRACK), below = stack(1, 0);
-  var full = Math.max(height, up + below + 60), mid = up + 30 + (full - up - below - 60) / 2;
-  trunk.dir = -1; trunk.y = 0; trunk.x0 = LEFT - 60; trunk.x1 = X(today);
-  [trunk].concat(lanes).forEach(function (l) {
-    l.y += mid;
-    l.cuts.forEach(function (c) { c.y = l.y + l.dir * c.track * TRACK; });
-  });
-  var ticks = [], skip = Math.ceil(110 / step);
-  for (var i = 0; i <= last - first; i += skip) ticks.push({ x: LEFT + i * step, date: new Date((first + i) * 864e5).toISOString().slice(0, 10) });
-  return { width: Math.max(width, LEFT + (last - first) * step + RIGHT), height: full, mid: mid, trunk: trunk, lanes: lanes, ticks: ticks, start: LEFT - 60 };
+  var spare = Math.max(0, height - 100 - above * UP - below * DOWN);
+  if (above) UP += Math.min(13, spare * .5 / above);
+  if (below) DOWN += Math.min(18, spare * .3 / below);
+  var top = 50 + above * UP, bottom = 50 + below * DOWN, full = Math.max(height, top + bottom), mid = top + (full - top - bottom) / 2;
+  open.concat(back).forEach(function (b) { b.y = mid - 36 - b.row * UP; });
+  down.forEach(function (b) { b.y = mid + 40 + b.row * DOWN; });
+  return { start: days[0].x - 48, width: total, height: full, mid: mid, now: now, label: label, days: days, up: open.concat(back), down: down };
 }
 
 // Each kind has its own shape too, not only a color
+function kindColor(kind) { return "var(--k-" + { decision: "memory", idea: "journal", todo: "wiki", fact: "other" }[kind] + ")"; }
 function shape(kind, x, y, r) {
-  var c = "var(--k-" + { decision: "memory", idea: "journal", todo: "wiki", fact: "other" }[kind] + ")", p = { fill: kind === "idea" ? "var(--bg)" : c, stroke: c, "stroke-width": 2 };
+  var c = kindColor(kind), p = { fill: kind === "idea" ? "var(--bg)" : c, stroke: c, "stroke-width": 2 };
   if (kind === "todo") return svg("rect", Object.assign(p, { x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: 2 }));
   if (kind === "fact") return svg("path", Object.assign(p, { d: "M" + x + " " + (y - r - 1) + "l" + (r + 1) + " " + (r + 1) + "l" + -(r + 1) + " " + (r + 1) + "l" + -(r + 1) + " " + -(r + 1) + "z" }));
   return svg("circle", Object.assign(p, { cx: x, cy: y, r: r }));
-}
-
-// One mark: its kind's shape, or the most common one with how many entries it holds
-function eventMark(items, x, y, topic, cut) {
-  var n = items.length, count = {}, kind = items[0].kind;
-  items.forEach(function (e) { count[e.kind] = (count[e.kind] || 0) + 1; });
-  Object.keys(count).forEach(function (k) { if (count[k] > count[kind]) kind = k; });
-  var r = n > 1 ? 10 : 7, e = items[0], open = cut || kind === "idea";
-  var text = e.text.length > 90 ? e.text.slice(0, 90).trim() + "\u2026" : e.text;
-  var name = dayName(e.date) + ", " + topicName(topic) + ", " + (n > 1 ? L.entries(n) : L.entryKind[e.kind] + ": " + text.replace(/[.]$/, "")) + (cut ? ". " + L.ended[e.how](e.end && dayName(e.end)) : "");
-  var m = shape(kind, x, y, r);
-  if (cut) m.setAttribute("fill", "var(--bg)");
-  var g = svg("g", { "class": "ev", role: "button", tabindex: -1, "aria-label": name, "data-id": entryId(e) }, [svg("title", {}, [name]), svg("circle", { "class": "halo", cx: x, cy: y, r: r + 5 }), m]);
-  if (n > 1) g.append(svg("text", { "class": "count" + (open ? " open" : ""), x: x, y: y + 4.2 }, [String(n)]));
-  else if (cut && e.how !== "decided") g.append(svg("path", { d: "M" + (x - 3) + " " + (y - 3) + "l6 6m0 -6l-6 6", stroke: m.getAttribute("stroke"), "stroke-width": 2 }));
-  else if (e.how === "done") g.append(svg("path", { d: "M" + (x - 3.5) + " " + y + "l2.5 3l4.5 -5.5", fill: "none", stroke: "var(--bg)", "stroke-width": 2 }));
-  g.at = x;
-  g.addEventListener("click", function () { picked = items.map(entryId); reach(g); showMoment(true); });
-  return g;
 }
 
 // Tab stops once on the timeline; the arrows move from mark to mark
@@ -1963,11 +2020,19 @@ function reach(g) {
   [].forEach.call(document.querySelectorAll("#time .ev"), function (x) { x.setAttribute("tabindex", x === g ? 0 : -1); });
 }
 
+// The entries the timeline works on, with the filters of the person
+function timeList() { return H.filter(function (e) { return !hidden[e.kind] && (about === null || (e.topic || "") === about); }); }
+
+var about = null;      // the topic picked in the menu; null is all of them, "" the general memory
+var asOf = null;       // the past day the cursor is on; null is today
+var timeDraw = false;  // the lines grow once, when the person opens the timeline
+var timeSize = "";
 var timeBack = 0;      // how far from today, the right end, the person scrolled
 var timeTop = null;
 function renderTime() {
   var box = document.getElementById("time");
   box.setAttribute("aria-label", L.timeLabel);
+  hideTip();
   if (!H) {
     caption();
     api("GET", "/api/history").then(function (h) { H = h; if (mode === "timeline") { renderModes(); renderGraph(); if (rightView === "time") showMoment(false); } }).catch(function (e) { toast(e.message, true); });
@@ -1976,7 +2041,7 @@ function renderTime() {
   caption();
   var focus = box.contains(document.activeElement) && document.activeElement.getAttribute("data-id");
   box.textContent = "";
-  var list = H.filter(function (e) { return !hidden[e.kind]; });
+  var list = timeList();
   if (!list.length) {
     var empty = document.getElementById("empty");
     empty.textContent = "";
@@ -1985,64 +2050,148 @@ function renderTime() {
     empty.className = "empty";
     return;
   }
-  // Below the caption, however many lines it takes
-  var above = document.querySelector("#stage .top");
-  box.style.top = above.offsetTop + above.offsetHeight + 10 + "px";
-  function nameWidth(id) { return topicName(id).length * 7.5; }
+  // Between the caption and the buttons, however many lines they take
+  var above = document.querySelector("#stage .top"), below = document.querySelector("#stage .bottom");
+  box.style.top = above.offsetTop + above.offsetHeight + 8 + "px";
+  box.style.bottom = document.getElementById("stage").clientHeight - below.offsetTop + 8 + "px";
   // clientWidth rounds up: half a pixel too much is enough for both scrollbars to flash
-  var w = box.clientWidth - 1, h = box.clientHeight - 24, t = timeLayout(list, localDay(0), w, h, nameWidth);
+  var AXIS = 30, w = box.clientWidth - 1, h = box.clientHeight - AXIS - 2, today = localDay(0), t = timeLayout(list, today, w, h);
+  timeSize = box.clientWidth + "x" + box.clientHeight;
   // A sideways scrollbar takes some height
-  if (t.width > w) t = timeLayout(list, localDay(0), w, h - 12, nameWidth);
-  var lines = svg("g"), marks = svg("g"), names = svg("g");
-  t.ticks.forEach(function (k) { lines.append(svg("path", { d: "M" + k.x + " 0V" + t.height, stroke: "var(--line)", "stroke-dasharray": "2 6" })); });
-  lines.append(svg("path", { "class": "branch", d: "M" + t.start + " " + t.mid + "H" + t.trunk.x1, "stroke-linecap": "round", style: "stroke-width:4" }));
-  t.lanes.forEach(function (l) {
-    lines.append(svg("path", { "class": "branch", d: "M" + (l.x0 - 60) + " " + t.mid + "C" + (l.x0 - 25) + " " + t.mid + " " + (l.x0 - 40) + " " + l.y + " " + l.x0 + " " + l.y + "H" + (l.x1 + 14) }));
+  if (t.width > w) t = timeLayout(list, today, w, h - 12);
+  var lines = svg("g"), marks = svg("g"), plot = el("div", { className: "plot" + (timeDraw ? " draw" : ""), style: "width:" + t.width + "px;height:" + t.height + "px" });
+  timeDraw = false;
+
+  function line(cls, d, color, x) {
+    // A dark edge, so where two lines cross one passes over the other
+    lines.append(svg("path", { "class": "edge", d: d }), svg("path", { "class": "way " + cls, d: d, pathLength: 1, style: "stroke:" + color + ";--at:" + (x / t.width).toFixed(2) }));
+    return lines.lastChild;
+  }
+  // Clicked, a mark opens its entries on the right; under the mouse or the focus it says them in short
+  function live(g, id, x, title, items, way) {
+    g.setAttribute("data-id", id);
+    g.at = x;
+    if (way) way.setAttribute("data-id", id);
+    g.addEventListener("click", function () { hideTip(); picked = items.map(entryId); pickedMark = id; pickedTitle = title; reach(g); showMoment(true); });
+    ["mouseenter", "focus"].forEach(function (k) { g.addEventListener(k, function () { if (k === "mouseenter" || g.matches(":focus-visible")) showTip(g, title, items); }); });
+    ["mouseleave", "blur"].forEach(function (k) { g.addEventListener(k, hideTip); });
+    return g;
+  }
+  function said(items) { return items.map(function (e) { return e.text; }).join(". ").slice(0, 200); }
+
+  t.days.forEach(function (d) { lines.append(svg("path", { "class": "day", d: "M" + d.x + " 0V" + t.height })); });
+  t.up.slice().sort(function (a, b) { return b.row - a.row; }).forEach(function (b) {
+    var e = b.items[0], many = b.items.length > 1, r = b.open ? Math.min(40, t.now + 22 - b.x) : Math.min(40, (b.end - b.x) / 2), c = many ? "var(--soft)" : kindColor(e.kind), id = "up|" + entryId(e);
+    var d = "M" + b.x + " " + t.mid + "C" + (b.x + r * .5) + " " + t.mid + " " + (b.x + r * .2) + " " + b.y + " " + (b.x + r) + " " + b.y;
+    d += b.open ? "H" + (t.now + 22) : "H" + (b.end - r) + "C" + (b.end - r * .2) + " " + b.y + " " + (b.end - r * .5) + " " + t.mid + " " + b.end + " " + t.mid;
+    var way = line(b.open ? "" : "back", d, c, b.x), title = many ? L.stillOpen : L.entryKind[e.kind] + ", " + dayName(e.date);
+    if (b.open) {
+      if (!many) marks.append(shape(e.kind, t.now + 26, b.y, 5));
+      plot.appendChild(live(el("button", { type: "button", className: "ev leaf", "data-day": e.date, style: "left:" + (t.now + 38) + "px;top:" + (b.y - 11) + "px;width:" + (t.width - t.now - 44) + "px", text: many ? L.olderOpen(b.items.length) : e.text }), id, t.now + 1, title, b.items, way));
+    } else {
+      var x = (b.x + b.end) / 2, m = shape(e.kind, x, b.y, 5);
+      marks.append(live(svg("g", { "class": "ev", role: "button", "aria-label": title + ": " + said(b.items) + ". " + L.ended[e.how](e.end && dayName(e.end)) }, [svg("circle", { "class": "halo", cx: x, cy: b.y, r: 10 }), m]), id, b.end - 1, title, b.items, way));
+    }
   });
-  [t.trunk].concat(t.lanes).forEach(function (l) {
-    l.cuts.forEach(function (c) {
-      // It always leaves from its own branch, on the day the entry was written
-      lines.append(svg("path", { "class": "branch cut", "data-from": l.topic, d: "M" + c.x + " " + l.y + "C" + (c.x + 14) + " " + l.y + " " + (c.x + 6) + " " + c.y + " " + (c.x + 26) + " " + c.y + "H" + (c.back ? c.end - 26 + "C" + (c.end - 6) + " " + c.y + " " + (c.end - 14) + " " + l.y + " " + c.end + " " + l.y : c.end) }));
-      marks.append(eventMark(c.items, c.back ? c.x + 26 : c.end, c.y, l.topic, true));
-    });
-    l.marks.forEach(function (m) { marks.append(eventMark(m.items, m.x, l.y, l.topic, false)); });
+  t.down.slice().sort(function (a, b) { return b.row - a.row; }).forEach(function (b) {
+    var e = b.items[0], X = b.x + 24, day = e.end || e.date;
+    var way = line("cut", "M" + b.x + " " + t.mid + "C" + (b.x + 12) + " " + t.mid + " " + (b.x + 3) + " " + b.y + " " + X + " " + b.y, "var(--bad)", b.x);
+    lines.append(svg("path", { "class": "cross", d: "M" + (X - 4) + " " + (b.y - 4) + "l8 8m0 -8l-8 8" }));
+    plot.appendChild(live(el("button", { type: "button", className: "ev leaf old", "data-day": day, style: "left:" + (b.x + 34) + "px;top:" + (b.y - 11) + "px;width:" + t.label + "px" }, [el("span", { text: (e.by ? L.wasIs : "") + e.text }), el("small", { text: e.by ? L.nowIs + e.by : L.ended[e.how](dayName(day)) })]), "down|" + entryId(e), b.x + 1, L.entryKind[e.kind] + ", " + dayName(e.date), b.items, way));
   });
-  t.lanes.forEach(function (l) {
-    var text = topicName(l.topic), room = l.x1 + 30 + nameWidth(l.topic) < t.width;
-    names.append(svg("text", room ? { x: l.x1 + 22, y: l.y + 4.5 } : { x: t.width - 14, y: l.y + (l.dir < 0 ? 30 : -20), "text-anchor": "end" }, [text]));
+  var trunk = "M" + t.start + " " + t.mid + "H" + t.now;
+  lines.append(svg("path", { "class": "glow", d: trunk }), svg("path", { "class": "way trunk", d: trunk, pathLength: 1, style: "--at:0" }));
+  t.days.forEach(function (d) {
+    var n = d.items.length, r = n > 1 ? Math.min(14, 9 + Math.sqrt(n)) : 7;
+    if (!n) return marks.append(svg("circle", { cx: d.x, cy: t.mid, r: 4, fill: "var(--trunk)" }));
+    var g = svg("g", { "class": "ev", role: "button", "aria-label": longDay(d.date) + ", " + L.entries(n) + ": " + said(d.items) }, [svg("circle", { "class": "halo", cx: d.x, cy: t.mid, r: r + 5 }), n > 1 ? svg("circle", { cx: d.x, cy: t.mid, r: r, fill: "var(--accent)" }) : shape(d.items[0].kind, d.x, t.mid, r)]);
+    if (n > 1) g.append(svg("text", { "class": "count", x: d.x, y: t.mid + 4.2 }, [String(n)]));
+    marks.append(live(g, "day|" + d.date, d.x, longDay(d.date), d.items));
   });
-  names.append(svg("text", { x: t.start, y: t.mid + 24 }, [L.kinds.memory]), svg("text", { x: t.trunk.x1, y: t.mid + 28, "text-anchor": "middle", style: "fill:var(--soft)" }, [L.today]));
-  var axis = el("div", { className: "axis", style: "width:" + t.width + "px" }, t.ticks.map(function (k) { return el("span", { style: "left:" + k.x + "px", text: dayName(k.date) }); }));
+  // What comes after the day of the cursor fades
+  var veil = svg("rect", { "class": "veil", y: 0, height: t.height }), cursor = svg("path", { "class": "cursor" });
+  plot.insertBefore(svg("svg", { width: t.width, height: t.height }, [lines, marks, veil, cursor]), plot.firstChild);
+  if (t.up.length) plot.appendChild(el("div", { className: "zone", style: "top:2px" }, [el("span", { text: L.above })]));
+  if (t.down.length) plot.appendChild(el("div", { className: "zone", style: "bottom:4px" }, [el("span", { text: L.below })]));
+
+  // The dates are a slider: the days are all as far apart, so its steps fall on them
+  var last = t.days.length - 1, flag = el("b", { className: "flag", "aria-hidden": "true" });
+  var range = el("input", { type: "range", min: 0, max: last, value: last, "aria-label": L.goBack, style: "left:" + (t.days[0].x - 8) + "px;width:" + (t.now - t.days[0].x + 16) + "px" });
+  var axis = el("div", { className: "axis", style: "width:" + t.width + "px" }, t.days.map(function (d, i) { return el("span", { style: "left:" + d.x + "px", text: i === last ? L.today : dayName(d.date) }); }).concat([range, flag]));
+  function goTo(i, tell) {
+    var d = t.days[i];
+    asOf = i === last ? null : d.date;
+    range.value = i;
+    range.setAttribute("aria-valuetext", asOf ? longDay(asOf) : L.today);
+    flag.textContent = asOf ? dayName(asOf) : L.today;
+    flag.style.left = d.x + "px";
+    cursor.setAttribute("d", asOf ? "M" + d.x + " 0V" + t.height : "");
+    // Past the point of that day and the choices dropped on it
+    veil.setAttribute("x", d.x + 31);
+    veil.setAttribute("width", asOf ? t.width - d.x : 0);
+    [].forEach.call(plot.querySelectorAll(".leaf"), function (x) { x.classList.toggle("later", !!asOf && x.getAttribute("data-day") > asOf); });
+    if (!tell) return;
+    caption();
+    if (!asOf) return pickedMark === "asof" ? closeMoment(true) : null;
+    // The memory of that day, to read on the right
+    picked = list.filter(function (e) { return holdsOn(e, asOf); }).reverse().map(entryId);
+    pickedMark = "asof"; pickedTitle = L.wasOn(longDay(asOf));
+    showMoment(false);
+  }
+  range.addEventListener("input", function () { goTo(+range.value, true); });
+  var at = last;
+  while (asOf && at > 0 && t.days[at].date > asOf) at--;
+  goTo(at, pickedMark === "asof" && rightView === "time");
+  backToToday = function () { goTo(last, true); range.focus({ preventScroll: true }); };
+
   box.appendChild(axis);
-  box.appendChild(svg("svg", { width: t.width, height: t.height }, [lines, names, marks]));
+  box.appendChild(plot);
   box.scrollTop = timeTop === null ? t.mid - h / 2 : timeTop;
   box.scrollLeft = t.width - box.clientWidth - timeBack;
-  var all = [].slice.call(box.querySelectorAll(".ev")).sort(function (a, b) { return a.at - b.at; });
-  var again = all.filter(function (g) { return g.getAttribute("data-id") === (focus || picked[0]); })[0];
+  var all = timeMarks(), again = all.filter(function (g) { return g.getAttribute("data-id") === (focus || pickedMark); })[0];
   if (all.length) reach(again || all[all.length - 1]);
   if (focus && again) again.focus({ preventScroll: true });
   markLeft();
 }
+var backToToday = null;
+function timeMarks() { return [].slice.call(document.querySelectorAll("#time .ev")).sort(function (a, b) { return a.at - b.at; }); }
 
-// What happened on one mark: each entry, how it ended and what came before
+// A mark in short, next to it
+function showTip(g, title, items) {
+  var tip = document.getElementById("tip"), stage = document.getElementById("stage"), most = items.length > 1 ? 80 : 220;
+  tip.textContent = "";
+  tip.appendChild(el("b", { text: title }));
+  items.slice(0, 4).forEach(function (e) { tip.appendChild(el("p", { text: e.text.length > most ? e.text.slice(0, most).trim() + "\\u2026" : e.text })); });
+  if (items.length > 4) tip.appendChild(el("small", { text: L.othersToo(items.length - 4) }));
+  else if (items.length === 1 && items[0].how) tip.appendChild(el("small", { text: L.ended[items[0].how](items[0].end && dayName(items[0].end)) }));
+  tip.className = "tip";
+  var a = g.getBoundingClientRect(), s = stage.getBoundingClientRect(), under = a.bottom - s.top + 8;
+  tip.style.left = Math.max(10, Math.min(a.left - s.left, stage.clientWidth - tip.offsetWidth - 10)) + "px";
+  tip.style.top = (under + tip.offsetHeight < stage.clientHeight - 8 ? under : Math.max(8, a.top - s.top - tip.offsetHeight - 8)) + "px";
+}
+function hideTip() { document.getElementById("tip").className = "tip hidden"; }
+
+// What a mark holds: each entry, how it ended and what came before
 function showMoment(move) {
   if (!H) return;
   if (sel) select(null);
   var items = H.filter(function (e) { return picked.indexOf(entryId(e)) >= 0; });
+  // The memory of a past day starts from its newest entry
+  if (pickedMark === "asof") items.reverse();
   rightView = items.length ? "time" : "activity";
   if (!items.length) return renderRight();
   markLeft();
-  var c = document.getElementById("right");
+  var c = document.getElementById("right"), one = items.length === 1;
   if (c.contains(document.activeElement)) move = true;
   c.textContent = "";
   c.removeAttribute("aria-busy");
-  var title = el("h3", { text: topicName(items[0].topic), tabIndex: -1 }), paths = [];
-  c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, closeMoment)]));
+  var title = el("h3", { text: one && pickedMark !== "asof" ? topicName(items[0].topic) : pickedTitle, tabIndex: -1 }), paths = [];
+  c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { closeMoment(); })]));
   c.appendChild(el("ul", { className: "entries" }, items.map(function (e) {
     if (paths.indexOf(e.path) < 0) paths.push(e.path);
     var was = H.filter(function (o) { return o.path === e.path && o.by === e.text && o.end === e.date; })[0];
     return el("li", {}, [
-      el("span", { className: "when", text: L.entryKind[e.kind] + ", " + dayName(e.date) }), e.text,
+      el("span", { className: "when", text: L.entryKind[e.kind] + ", " + dayName(e.date) + (one ? "" : ", " + topicName(e.topic)) }), e.text,
       e.how ? el("div", { className: "note", text: L.ended[e.how](e.end && dayName(e.end)) + (e.by ? " " + L.replacedBy + e.by : "") }) : null,
       was ? el("div", { className: "note", text: L.before + was.text }) : null
     ]);
@@ -2053,11 +2202,13 @@ function showMoment(move) {
   if (move) title.focus();
 }
 
-function closeMoment() {
+function closeMoment(stay) {
   rightView = "activity";
+  pickedMark = null;
   renderRight();
+  markLeft();
   var g = document.querySelector("#time .ev[tabindex='0']");
-  if (g) g.focus();
+  if (g && !stay) g.focus();
 }
 
 document.getElementById("time").addEventListener("keydown", function (e) {
@@ -2066,11 +2217,12 @@ document.getElementById("time").addEventListener("keydown", function (e) {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); g.dispatchEvent(new MouseEvent("click")); }
   if (!by) return;
   e.preventDefault();
-  var all = [].slice.call(this.querySelectorAll(".ev")).sort(function (a, b) { return a.at - b.at; }), next = all[all.indexOf(g) + by];
+  var all = timeMarks(), next = all[all.indexOf(g) + by];
   if (next) { reach(next); next.focus(); }
 });
 document.getElementById("time").addEventListener("scroll", function () {
   if (!this.clientWidth) return;
+  hideTip();
   timeBack = this.scrollWidth - this.clientWidth - this.scrollLeft;
   timeTop = this.scrollTop;
 });
@@ -2084,11 +2236,19 @@ var timeSettle = null;
 new ResizeObserver(function () {
   clearTimeout(timeSettle);
   timeSettle = setTimeout(function () {
-    if (mode !== "timeline" || !H || !document.getElementById("time").clientWidth) return;
+    var box = document.getElementById("time");
+    // Opening it counts as a change of size too, and drawing again would cut the lines while they grow
+    if (mode !== "timeline" || !H || !box.clientWidth || timeSize === box.clientWidth + "x" + box.clientHeight) return;
     timeTop = null; // another height, so the thick line goes back to the middle
     renderTime();
   }, 100);
 }).observe(document.getElementById("time"));
+
+document.getElementById("about").addEventListener("change", function () {
+  about = this.value === "all" ? null : this.value.slice(1);
+  timeBack = 0; timeTop = null;
+  renderTime();
+});
 
 // The pages by kind. Under Topics each topic starts with its main page and the others follow, marked sub
 function listGroups(list) {

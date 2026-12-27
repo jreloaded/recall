@@ -48,9 +48,9 @@ Open Recall again (the same file, or the copy it installed) whenever you want to
 
 - see where your memory is and how many pages it has;
 - change folder: if the new folder is empty Recall can move your memory there (it copies everything, checks it, then removes the old copy), or start a new one. It never mixes two memories;
-- follow the history of your memory on the timeline: the thick line is your general memory, each topic is a branch, and a cross marks a choice that no longer holds;
+- follow the history of your memory on the timeline: the line is what holds, above it are the ideas and to-dos still open, below it the choices you dropped and what replaced them. Drag the date to see what your memory said on a past day;
 - change the language of the pages Recall creates;
-- pick a theme: retro (the one you start with), automatic, light or dark;
+- pick a theme: Nexus (the one you start with), automatic, light or dark;
 - connect or disconnect each AI app with a switch;
 - copy the command for Claude Code, when Recall does not find `claude` on your computer and cannot show a switch.
 
