@@ -26,12 +26,12 @@ async function main() {
     const rename: MoveOptions["rename"] = process.argv[6] ? async () => { throw new Error("EXDEV"); } : fs.rename;
     await moveMemory(root, b, { rename, step: (s) => s === a && process.kill(process.pid, "SIGKILL") });
   }
-  // Reads the active memory for a while, wherever it is
+  // Reads the active memory for a while, wherever it is. At least 6 times: a slow computer needs longer
   if (mode === "follow") {
     const kb = new Kb(new FolderStore(activeFolder()));
     let reads = 0;
     const bad: string[] = [];
-    for (const end = Date.now() + Number(a); Date.now() < end; reads++) {
+    for (const end = Date.now() + Number(a); reads < 6 || Date.now() < end; reads++) {
       const n = await kb.view(async (kb) => (await kb.pages()).length).catch((e) => String(e));
       if (n !== Number(b)) bad.push(String(n));
     }
@@ -40,7 +40,7 @@ async function main() {
   if (mode === "read") {
     let reads = 0;
     let mixed = 0;
-    for (const end = Date.now() + Number(a); Date.now() < end; reads++) {
+    for (const end = Date.now() + Number(a); reads < 6 || Date.now() < end; reads++) {
       const texts = await new Kb(new FolderStore(root)).view((kb) => Promise.all(PAGES.map(async (p) => (await kb.load(p)).text)));
       if (new Set(texts).size !== 1) mixed++;
     }

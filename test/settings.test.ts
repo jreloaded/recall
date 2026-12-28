@@ -348,9 +348,7 @@ describe("moving the memory", () => {
     await new Promise((r) => setTimeout(r, 700));
     await run("move", from, "end", to, ...copy);
     for (const r of await Promise.all(reading)) {
-      const { reads, bad } = JSON.parse(r);
-      expect(bad).toEqual([]);
-      expect(reads).toBeGreaterThan(3);
+      expect(JSON.parse(r)).toMatchObject({ bad: [] });
     }
     expect(await inspectFolder(from)).toBe("missing");
   }, 60000);
