@@ -9,6 +9,8 @@ jobs:
   test:
     # Recall is for Windows, Mac and Linux alike, and paths are the usual trap for a tool that walks folders
     strategy:
+      # One failure must not cancel the others: we want to see every system that breaks
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: [22, 24]
