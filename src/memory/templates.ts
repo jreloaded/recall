@@ -1,6 +1,6 @@
 // The base files every Recall memory starts with. AGENTS.md talks to models, so it is in English like
 // every other instruction; README.md and the titles are for the user, so they follow the memory language
-import { Kb, serialize, today } from "./kb.js";
+import { Kb, serialize } from "./kb.js";
 import { LABELS, Lang } from "./labels.js";
 
 const AGENTS = `# Rules for AIs
@@ -63,32 +63,36 @@ const INDEX_NOTE: Record<Lang, string> = {
   it: "Tutte le pagine di questa memoria, divise per tipo. Recall aggiunge qui le pagine nuove.",
 };
 
-export function baseFiles(lang: Lang): Record<string, string> {
+export function baseFiles(lang: Lang, day: string): Record<string, string> {
   return {
     "README.md": README[lang],
     "AGENTS.md": AGENTS,
     "CLAUDE.md": POINTER,
     "GEMINI.md": POINTER,
-    "index.md": serialize({ type: "index", updated: today() }, `# ${LABELS[lang].index}\n\n${INDEX_NOTE[lang]}\n`),
+    "index.md": serialize({ type: "index", updated: day }, `# ${LABELS[lang].index}\n\n${INDEX_NOTE[lang]}\n`),
     "log.md": "# Log\n\n",
   };
 }
 
 // Creates the base files that are missing and never touches the ones that exist. Returns what it created
-export async function ensureBaseFiles(kb: Kb, lang: Lang): Promise<string[]> {
-  const created: string[] = [];
-  for (const [rel, content] of Object.entries(baseFiles(lang))) {
-    if (await kb.exists(rel)) continue;
-    await kb.writeAtomic(rel, content);
-    created.push(rel);
-  }
-  return created;
+export function ensureBaseFiles(kb: Kb, lang: Lang): Promise<string[]> {
+  return kb.save(async (kb) => {
+    const created: string[] = [];
+    for (const [rel, content] of Object.entries(baseFiles(lang, kb.today()))) {
+      if (await kb.exists(rel)) continue;
+      await kb.writeAtomic(rel, content);
+      created.push(rel);
+    }
+    return created;
+  });
 }
 
 // A folder with no Markdown at all is a new memory: set it up. Anything else is left alone (see migrate)
-export async function initIfEmpty(kb: Kb, lang: Lang): Promise<boolean> {
-  if ((await kb.pages()).length) return false;
-  await ensureBaseFiles(kb, lang);
-  await kb.appendLog("recall", "edit", "created this memory");
-  return true;
+export function initIfEmpty(kb: Kb, lang: Lang): Promise<boolean> {
+  return kb.save(async (kb) => {
+    if ((await kb.pages()).length) return false;
+    await ensureBaseFiles(kb, lang);
+    await kb.appendLog("recall", "edit", "created this memory");
+    return true;
+  });
 }

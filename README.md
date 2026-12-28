@@ -20,6 +20,10 @@ It works with Claude Desktop, Claude Code, ChatGPT / Codex desktop, Cursor, VS C
 
 Recall is not signed yet, so Windows and macOS warn you the first time. The [install guide](docs/install.md) shows what to press on each system, and how to open Recall from the terminal on macOS and Linux.
 
+## Where the idea comes from
+
+The memory follows the [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern by Andrej Karpathy: instead of searching your documents again at every question, the AI keeps a wiki of linked Markdown pages up to date, next to the original sources, which it never edits. Recall adds dated entries of a known kind (decision, preference, fact, idea, to-do), the same layout for every memory, and a way for several AI apps to share it.
+
 ## Privacy
 
 The memory stays in your folder, and Recall has no account and no server of its own. The dashboard contacts GitHub once a day to look for a new version; you can turn that off in the settings.
@@ -28,7 +32,7 @@ The AI apps you connect send what they read to their own provider, like the rest
 
 ## For developers
 
-Recall is an [MCP](https://modelcontextprotocol.io) server written in TypeScript. It runs over stdio, or over HTTP on your own computer. The [install guide](docs/install.md#from-a-terminal) lists the commands and how to run it from the source, and [docs/kb-format.md](docs/kb-format.md) describes the format of the memory.
+Recall is an [MCP](https://modelcontextprotocol.io) server written in TypeScript. It runs over stdio, or over HTTP on your own computer. The [install guide](docs/install.md#from-a-terminal) lists the commands and how to run it from the source, [docs/architecture.md](docs/architecture.md) shows how it is built, and [docs/kb-format.md](docs/kb-format.md) describes the format of the memory.
 
 ## License
 

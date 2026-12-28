@@ -4,7 +4,7 @@ import { Lang, SectionKind, kindOfHeading } from "./labels.js";
 const BULLET = /^(\s*[-*] )(.*)$/;
 const STRUCK = /^\s*[-*] ~~/;
 const HEADING = /^#{1,6}\s/;
-const DATE = /^\s*[-*] (?:~~)?\*\*(\d{4}-\d{2}-\d{2})\*\*/;
+const ENTRY = /^\s*[-*]\s+(~~)?\*\*(\d{4}-\d{2}-\d{2})\*\*[:,]?\s*(.*)$/;
 
 export function norm(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -106,5 +106,16 @@ export function isOpenBullet(line: string): boolean {
 }
 
 export function entryDate(line: string): string | null {
-  return DATE.exec(line)?.[1] ?? null;
+  return parseEntry(line)?.date ?? null;
+}
+
+// The two halves of the entry format: nobody else writes or reads one
+export function formatEntry(day: string, text: string): string {
+  return `- **${day}**: ${text}`;
+}
+
+// text is everything after the date: on a struck entry that includes the closing ~~ and the note
+export function parseEntry(line: string): { date: string; struck: boolean; text: string } | null {
+  const m = ENTRY.exec(line);
+  return m && { date: m[2], struck: !!m[1], text: m[3] };
 }

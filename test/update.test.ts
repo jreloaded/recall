@@ -5,12 +5,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startHttp } from "../src/http.js";
-import { installedExe, installedIsNewer, openDashboard } from "../src/install.js";
+import { startHttp } from "../src/web/http.js";
+import { installedExe, installedIsNewer } from "../src/computer/install.js";
+import { openDashboard } from "../src/web/open.js";
+import { trial } from "../src/web/trial.js";
+import { FolderStore } from "../src/store/folder.js";
 import { ICON } from "../src/icon.js";
-import { addLauncher, desktopEntry } from "../src/launcher.js";
-import { saveSettings } from "../src/settings.js";
-import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, swapIn } from "../src/update.js";
+import { addLauncher, desktopEntry } from "../src/computer/launcher.js";
+import { saveSettings } from "../src/computer/settings.js";
+import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, swapIn } from "../src/computer/update.js";
 
 let dir: string;
 let server: http.Server;
@@ -247,9 +250,8 @@ describe("updater", () => {
   it("an update error reaches the page with its kind", async () => {
     const u = make({ run: async () => "0.7.0" });
     await u.check();
-    const settingsFile = path.join(dir, "settings.json");
-    await saveSettings({ kb: path.join(dir, "kb"), lang: "en" }, settingsFile);
-    const s = await startHttp(path.join(dir, "kb"), { lang: "en" }, 0, { token: "t", settingsFile, launch: { command: "x", args: [] }, apps: [], updater: u });
+    await saveSettings({ kb: path.join(dir, "kb"), lang: "en" });
+    const s = await startHttp(new FolderStore(path.join(dir, "kb")), async () => ({ lang: "en" as const }), 0, { token: "t", launch: { command: "x", args: [] }, apps: [], updater: u });
     try {
       const r = await fetch(`http://127.0.0.1:${(s.address() as { port: number }).port}/api/update/apply`, { method: "POST", body: "{}", headers: { "content-type": "application/json", "x-recall-token": "t" } });
       expect(r.status).toBe(400);
@@ -268,7 +270,7 @@ describe("updater", () => {
 describe("start and resume", () => {
   const saved = { ...process.env };
   afterEach(() => {
-    for (const k of ["RECALL_INSTALL_DIR", "RECALL_SETTINGS", "RECALL_UPDATE_API"]) {
+    for (const k of ["RECALL_INSTALL_DIR", "RECALL_HOME", "RECALL_UPDATE_API"]) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
@@ -284,7 +286,7 @@ describe("start and resume", () => {
   });
 
   it("resume reuses port and token", async () => {
-    process.env.RECALL_SETTINGS = path.join(dir, "settings.json");
+    process.env.RECALL_HOME = dir;
     process.env.RECALL_UPDATE_API = `${base}/release`;
     await saveSettings({ kb: path.join(dir, "kb"), lang: "en", updates: "off" });
     const free = http.createServer();
@@ -334,4 +336,33 @@ describe("launcher", () => {
     await addLauncher(exe, path.join(dir, "Applications"), "darwin");
     expect((await fs.stat(app)).birthtimeMs).toBe(made);
   }, 60000);
+});
+
+describe("the trial of a new version", () => {
+  const leftovers = async () => (await fs.readdir(os.tmpdir())).filter((f) => f.startsWith("recall-trial-"));
+
+  it("passes, and leaves nothing behind", async () => {
+    const home = process.env.RECALL_HOME;
+    const before = await leftovers();
+    await trial();
+    expect(await leftovers()).toEqual(before);
+    expect(process.env.RECALL_HOME).toBe(home);
+  });
+
+  it("fails when a save or a read does not work", async () => {
+    const before = await leftovers();
+    class NoSave extends FolderStore {
+      override save(): never {
+        throw new Error("no saving");
+      }
+    }
+    class NoRead extends FolderStore {
+      override view(): never {
+        throw new Error("no reading");
+      }
+    }
+    await expect(trial((dir) => new NoSave(dir))).rejects.toThrow(/no saving/);
+    await expect(trial((dir) => new NoRead(dir))).rejects.toThrow(/no reading/);
+    expect(await leftovers()).toEqual(before);
+  });
 });

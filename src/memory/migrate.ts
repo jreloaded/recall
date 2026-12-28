@@ -48,13 +48,17 @@ export async function planMigration(kb: Kb): Promise<MigrationPlan> {
   return plan;
 }
 
-export async function applyMigration(kb: Kb, plan: MigrationPlan): Promise<void> {
-  for (const m of plan.moves) await kb.storage.move(m.from, m.to);
+export function applyMigration(kb: Kb, plan: MigrationPlan): Promise<void> {
+  return kb.save((draft) => applyIn(draft, plan));
+}
+
+async function applyIn(kb: Kb, plan: MigrationPlan): Promise<void> {
+  for (const m of plan.moves) await kb.move(m.from, m.to);
   // Placeholder files of folders that are now empty, like wiki/people/.gitkeep
   const files = await kb.files();
   for (const f of files.filter((f) => f.startsWith("wiki/") && f.endsWith("/.gitkeep"))) {
     const dir = f.slice(0, -".gitkeep".length);
-    if (!files.some((g) => g !== f && g.startsWith(dir))) await kb.storage.remove(f);
+    if (!files.some((g) => g !== f && g.startsWith(dir))) await kb.remove(f);
   }
   if (plan.moves.length) await kb.appendLog("recall", "edit", `migrated to format ${FORMAT_VERSION}: ${plan.moves.length} pages moved into topic folders`);
 }

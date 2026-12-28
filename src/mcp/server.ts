@@ -1,11 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { Kb, ToolError } from "./kb.js";
-import { Storage } from "./storage.js";
-import { Options, checkpoint, remember, timeline } from "./memory.js";
-import { lint, orient, read, search, write } from "./tools.js";
-
-export const VERSION = "0.11.0";
+import { Kb, ToolError } from "../memory/kb.js";
+import type { Storage } from "../memory/storage.js";
+import { VERSION } from "../version.js";
+import { Options, checkpoint, remember, timeline } from "../memory/memory.js";
+import { lint, orient, read, search, write } from "../memory/tools.js";
 
 // Short on purpose: some clients ignore instructions, so the full protocol comes back from orient
 // and every rule that matters is repeated in a tool description
@@ -21,15 +20,16 @@ const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 // One server per knowledge base and no global state, so the same code can serve a local folder over stdio
 // or, later, many users over HTTP
-export function createServer(storage: Storage | string, opts: Options): McpServer {
+export function createServer(storage: Storage, opts: () => Promise<Options>, onError: (op: string, e: unknown) => unknown = () => undefined): McpServer {
   const kb = new Kb(storage);
   const server = new McpServer({ name: "recall", version: VERSION }, { instructions: INSTRUCTIONS });
 
   // Tool errors go back to the model as text, so it can fix the call and retry
-  const run = async (fn: () => Promise<string>) => {
+  const run = async (op: string, fn: () => Promise<string>) => {
     try {
       return { content: [{ type: "text" as const, text: await fn() }] };
     } catch (e) {
+      await onError(op, e);
       const msg = e instanceof ToolError ? e.message : `Unexpected error: ${(e as Error).message}`;
       return { content: [{ type: "text" as const, text: msg }], isError: true };
     }
@@ -45,7 +45,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () => run(() => orient(kb, opts)),
+    () => run("orient", async () => orient(kb, await opts())),
   );
 
   server.registerTool(
@@ -62,7 +62,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ query, limit, include_raw }) => run(() => search(kb, query, limit ?? 10, include_raw ?? false)),
+    ({ query, limit, include_raw }) => run("search", () => search(kb, query, limit ?? 10, include_raw ?? false)),
   );
 
   server.registerTool(
@@ -71,13 +71,13 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       title: "Read pages",
       description:
         "Read one or more pages in full, by name ('decisions', '[[decisions]]') or path ('memory/decisions.md'). " +
-        "Also returns which pages link to each one. Read a page before you change it.",
+        "Also returns which pages link to each one, and the version of each page. Read a page before you change it.",
       inputSchema: {
         pages: z.array(z.string()).min(1).max(10).describe("Page names or paths, up to 10."),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ pages }) => run(() => read(kb, pages)),
+    ({ pages }) => run("read", () => read(kb, pages)),
   );
 
   server.registerTool(
@@ -102,7 +102,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (args) => run(() => remember(kb, args, opts)),
+    (args) => run("remember", async () => remember(kb, args, await opts())),
   );
 
   server.registerTool(
@@ -122,7 +122,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (args) => run(() => checkpoint(kb, args, opts)),
+    (args) => run("checkpoint", async () => checkpoint(kb, args, await opts())),
   );
 
   server.registerTool(
@@ -139,7 +139,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ from, to, topic }) => run(() => timeline(kb, from, to, topic)),
+    ({ from, to, topic }) => run("timeline", () => timeline(kb, from, to, topic)),
   );
 
   server.registerTool(
@@ -147,7 +147,8 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
     {
       title: "Write a page",
       description:
-        "Create or replace a whole page in wiki/, memory/ or index.md. Read the page first if it exists, then send the full new text. " +
+        "Create or replace a whole page in wiki/, memory/ or index.md. Read the page first if it exists, then send the full new text and the version read gave you: " +
+        "if somebody changed the page meanwhile nothing is saved, and you get the current text. " +
         "Use it for pages and summaries; for a single entry use remember instead. " +
         "Every topic is a folder: wiki/<topic>/<topic>.md, plus wiki/<topic>/<topic>-<theme>.md for its other pages. " +
         "memory/ holds only profile, preferences, decisions, ideas and todo. " +
@@ -158,12 +159,13 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       inputSchema: {
         path: z.string().describe("Path relative to the memory folder, e.g. 'wiki/greece-trip/greece-trip.md'."),
         content: z.string().describe("The full page, frontmatter included."),
+        version: z.string().optional().describe("The version that read gave you. Needed to replace a page that exists."),
         summary: z.string().optional().describe("One line for the log: what changed and why."),
         agent: AGENT,
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (args) => run(() => write(kb, args, opts)),
+    (args) => run("write", async () => write(kb, args, await opts())),
   );
 
   server.registerTool(
@@ -179,7 +181,7 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ stale_days, idea_days }) => run(() => lint(kb, opts, stale_days ?? 180, idea_days ?? 30)),
+    ({ stale_days, idea_days }) => run("lint", async () => lint(kb, await opts(), stale_days ?? 180, idea_days ?? 30)),
   );
 
   server.registerPrompt(

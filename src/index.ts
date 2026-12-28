@@ -2,19 +2,25 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { VERSION, createServer } from "./server.js";
-import { LANGS, parseLang, systemLang } from "./labels.js";
-import { Kb } from "./kb.js";
-import { applyMigration, describePlan, planMigration } from "./migrate.js";
-import { ensureBaseFiles, initIfEmpty } from "./templates.js";
-import { setup } from "./setup.js";
-import { DEFAULT_FOLDER, DEFAULT_PORT, loadSettings, settingsFile } from "./settings.js";
-import { HOST, startHttp } from "./http.js";
-import { installedExe, installedIsNewer, isSea, openDashboard, runAndWait, selfInstall } from "./install.js";
-import { addLauncher } from "./launcher.js";
-import { selfLaunch } from "./setup.js";
+import { createServer } from "./mcp/server.js";
+import { VERSION } from "./version.js";
+import { FolderStore } from "./store/folder.js";
+import { openDashboard } from "./web/open.js";
+import { trial } from "./web/trial.js";
+import { LANGS } from "./memory/labels.js";
+import { Kb } from "./memory/kb.js";
+import { applyMigration, describePlan, planMigration } from "./memory/migrate.js";
+import { ensureBaseFiles, initIfEmpty } from "./memory/templates.js";
+import { setup } from "./computer/setup.js";
+import { activeFolder, activeLang } from "./computer/active.js";
+import { logError } from "./computer/errors.js";
+import { DEFAULT_PORT, defaultFolder, loadSettings, settingsFile } from "./computer/settings.js";
+import { HOST, startHttp } from "./web/http.js";
+import { installedExe, installedIsNewer, isSea, runAndWait, selfInstall } from "./computer/install.js";
+import { addLauncher } from "./computer/launcher.js";
+import { selfLaunch } from "./computer/setup.js";
 
-const USAGE = `Usage:
+const usage = () => `Usage:
   recall                                       for the AI apps: serve the memory over MCP (stdio).
                                                Started by a person (double-click), it opens the dashboard
   recall serve                                 always serve over stdio
@@ -25,8 +31,8 @@ const USAGE = `Usage:
   recall migrate [--kb <folder>] [--apply]     bring a knowledge base to the standard layout
   recall --version
 The folder and the language come from --kb and --lang, then RECALL_KB and RECALL_LANG, then the
-settings file that setup writes (${settingsFile()}), then ${DEFAULT_FOLDER} and
-the computer's language.`;
+settings file that setup writes (${settingsFile()}), then ${defaultFolder()} and
+the computer's language. Only setup and the dashboard start a new memory.`;
 
 // Empty values and unexpanded placeholders (an optional field left blank in an app's settings) count as absent
 function arg(name: string): string | undefined {
@@ -35,39 +41,34 @@ function arg(name: string): string | undefined {
   return v && v.trim() && !v.startsWith("--") && !v.startsWith("${") ? v : undefined;
 }
 
-async function ensureFolder(folder: string): Promise<string> {
-  const root = path.resolve(folder);
-  const stat = await fs.stat(root).catch(() => null);
-  if (stat && !stat.isDirectory()) {
-    console.error(`Not a folder: ${root}`);
-    process.exit(1);
-  }
-  // A folder that does not exist yet is where the user wants a new memory
-  if (!stat) await fs.mkdir(root, { recursive: true });
-  return root;
-}
-
 async function main() {
   if (process.argv.includes("--version")) {
+    // An update asks the file it has just downloaded for its version: the moment to try it
+    if (isSea() && process.execPath.endsWith(".new")) await trial();
     console.log(VERSION);
     return;
   }
   if (process.argv.includes("--help")) {
-    console.log(USAGE);
+    console.log(usage());
     return;
   }
 
-  const settings = await loadSettings();
-  const folder = path.resolve(arg("kb") ?? process.env.RECALL_KB ?? settings.kb ?? DEFAULT_FOLDER);
+  const fixed = arg("kb") ?? process.env.RECALL_KB;
   // Language of the few labels and base files Recall writes; the model writes everything else
-  const lang = parseLang(arg("lang") ?? process.env.RECALL_LANG ?? settings.lang ?? systemLang());
+  const lang = arg("lang") ?? process.env.RECALL_LANG;
   const command = process.argv[2];
 
   if (command === "setup") {
     const remove = process.argv.includes("--remove");
     const dryRun = process.argv.includes("--dry-run");
-    if (!remove && !dryRun) await initIfEmpty(new Kb(await ensureFolder(folder)), lang);
-    console.log(await setup({ kbFolder: folder, lang, remove, dryRun }));
+    const folder = path.resolve(fixed ?? (await loadSettings()).kb ?? defaultFolder());
+    const opts = await activeLang(lang);
+    if (!remove && !dryRun) {
+      // The one command that starts a memory, together with the button in the dashboard
+      await fs.mkdir(folder, { recursive: true });
+      await initIfEmpty(new Kb(new FolderStore(folder)), opts.lang);
+    }
+    console.log(await setup({ kbFolder: folder, lang: opts.lang, remove, dryRun }));
     return;
   }
 
@@ -83,8 +84,11 @@ async function main() {
     return;
   }
 
+  const store = new FolderStore(activeFolder(fixed));
+  const opts = () => activeLang(lang);
+
   if (command === "migrate") {
-    const kb = new Kb(await ensureFolder(folder));
+    const kb = new Kb(store);
     const plan = await planMigration(kb);
     console.log(describePlan(plan));
     if (!process.argv.includes("--apply")) {
@@ -92,28 +96,26 @@ async function main() {
       return;
     }
     await applyMigration(kb, plan);
-    const created = await ensureBaseFiles(kb, lang);
+    const created = await ensureBaseFiles(kb, (await opts()).lang);
     console.log(`\nDone: ${plan.moves.length} pages moved${created.length ? `, created ${created.join(", ")}` : ""}. Links keep working, they point to page names.`);
     return;
   }
 
-  const root = await ensureFolder(folder);
-  if (await initIfEmpty(new Kb(root), lang)) console.error(`Recall: new memory created in ${root}`);
-
   if (process.argv.includes("--http")) {
-    const port = Number(arg("port") ?? settings.port ?? DEFAULT_PORT);
-    await startHttp(root, { lang }, port);
-    console.error(`Recall ${VERSION} serving ${root} on http://${HOST}:${port}/mcp`);
+    const port = Number(arg("port") ?? (await loadSettings()).port ?? DEFAULT_PORT);
+    await startHttp(store, opts, port);
+    console.error(`Recall ${VERSION} serving on http://${HOST}:${port}/mcp`);
     return;
   }
 
   // stdout belongs to the MCP protocol, so anything for humans goes to stderr
-  const server = createServer(root, { lang });
+  const server = createServer(store, opts, logError);
   await server.connect(new StdioServerTransport());
-  console.error(`Recall ${VERSION} serving ${root}`);
+  console.error(`Recall ${VERSION} is ready`);
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
+  await logError("start", e);
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

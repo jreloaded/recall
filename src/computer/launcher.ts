@@ -7,7 +7,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ICON } from "./icon.js";
+import { ICON } from "../icon.js";
 
 const run = promisify(execFile);
 

@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [20, 24]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -27,7 +27,13 @@ jobs:
         run: npm run build:exe
       - if: matrix.node == 24
         shell: bash
-        run: build/exe/recall* --version
+        run: |
+          build/exe/recall* --version
+          # Called .new, as an update does, it tries itself on a fake memory first
+          cp build/exe/recall* recall.new
+          chmod +x recall.new
+          ./recall.new --version
+          rm recall.new
       # Recall.app can only be made and opened on a real Mac: check it is there and starts Recall
       - if: matrix.node == 24 && runner.os == 'macOS'
         name: Open Recall from the Applications folder
@@ -41,3 +47,5 @@ jobs:
           wait $pid || true
           open ~/Applications/Recall.app
           curl --retry 30 --retry-delay 1 --retry-connrefused -fsS -o /dev/null http://127.0.0.1:7437/
+          # The settings moved from the old place
+          test -f "$HOME/.recall/settings.json"

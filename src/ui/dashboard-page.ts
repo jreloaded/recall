@@ -3,7 +3,7 @@
 // the address after #, so it never reaches a server log. Three views in one page: the dashboard
 // (graph or timeline in the middle, numbers left, activity right), the settings (laid out like Obsidian's) and
 // the welcome on first start. force-graph is inlined, so the page works offline
-import { ICON, ICON_SMALL } from "./icon.js";
+import { ICON, ICON_SMALL } from "../icon.js";
 import { FORCE_GRAPH } from "./vendor/force-graph.js";
 
 const LOGO = ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" ');
@@ -112,6 +112,11 @@ ${RETRO}  }
   .back svg { flex:none; }
   .back:not(.hidden) ~ .brand { order:1; margin-top:auto; padding:18px 10px 0; }
   .back:hover { background:var(--hover); }
+  /* Things to do once, above everything until they are done */
+  .notice { display:flex; align-items:center; gap:8px 20px; padding:10px 16px; background:var(--accent-soft); border-bottom:1px solid var(--line); font-size:14px; }
+  .notice p { flex:1; margin:0; max-width:90ch; overflow-wrap:anywhere; text-wrap:pretty; }
+  .notice .row-actions { flex:none; }
+  .page .notice { border:0; border-radius:6px; margin-bottom:20px; }
   /* Dashboard view */
   #dash { display:flex; flex-direction:column; height:100%; }
   #dash > header { display:flex; align-items:center; gap:16px; height:48px; padding:0 16px; border-bottom:1px solid var(--line); flex:none; }
@@ -294,6 +299,7 @@ ${RETRO}  }
   .panel-head h3 { font-size:17px; margin:0 0 2px; word-break:break-word; }
   .panel-head h3:focus { outline:none; }
   .meta { color:var(--soft); }
+  .was { white-space:pre-wrap; overflow-wrap:anywhere; word-break:normal; margin-top:12px; }
   .file { color:var(--soft); font-size:12.5px; margin:6px 0 4px; overflow-wrap:anywhere; }
   .links { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
   .excerpt { color:var(--soft); border-top:1px solid var(--line); padding-top:10px; margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
@@ -347,6 +353,7 @@ ${RETRO}  }
     .item .ctl { width:100%; }
     .item:has(.switch) { flex-wrap:nowrap; }
     .item:has(.switch) .ctl { width:auto; }
+    .notice { flex-direction:column; align-items:stretch; }
     #toast { left:16px; right:16px; bottom:16px; max-width:none; }
     /* The search gets its own row, and so do the updates when they have something to say */
     #dash > header { flex-wrap:wrap; height:auto; padding:8px 16px; row-gap:8px; }
@@ -366,6 +373,7 @@ ${RETRO}  }
     <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
     <button type="button" class="btn gear to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg></button>
   </header>
+  <div id="notices"></div>
   <div class="cols">
     <div class="col left">
       <div id="left"></div>
@@ -435,7 +443,19 @@ var T = {
     memoryLead: "Your memory is a folder of text pages. Connected apps read and update it, and you can open, edit or move it at any time.",
     folder: "Memory folder",
     pages: function (n) { return n === 1 ? "1 page" : n + " pages"; },
-    noMemory: "There is no memory here yet. Recall will create it the next time it starts.",
+    lostTitle: "Memory not found",
+    lostHow: function (dir) { return "There is no memory in " + dir + ". If you moved it, show where it is now. If it is on an external drive, connect it and come back to this page."; },
+    deniedTitle: "Recall cannot read the memory",
+    deniedHow: function (dir) { return "The computer does not allow Recall to read " + dir + ". The memory may be fine: allow it in the settings of the computer, then come back to this page."; },
+    deniedThere: "The computer does not allow Recall to read this folder.",
+    lostFind: "Show where it is",
+    lostNew: "Create a new one",
+    noneThere: "There is no memory in this folder.",
+    restartNote: function (names) { return "Close and reopen " + joinNames(names, "and") + ". Until then they use the previous version, which can overwrite what the other apps save."; },
+    restartDone: "Done",
+    oldNote: function (dir) { return "There are still memories in the old folder " + dir + ". Check that none is missing from the new one. If an app saved them there, disconnect it and connect it again in the settings."; },
+    openFolder: "Open folder",
+    ignore: "Ignore",
     open: "Open",
     change: "Change",
     newFolder: "New folder",
@@ -451,8 +471,9 @@ var T = {
     useIt: "Use this memory",
     otherThere: "This folder contains other files. Choose an empty folder or the folder of a memory.",
     confirm: "Change folder",
-    moved: function (n) { return "Memory moved (" + (n === 1 ? "1 file" : n + " files") + "). Restart your connected apps."; },
-    switched: "Folder changed. Restart your connected apps.",
+    moved: function (n) { return "Memory moved (" + (n === 1 ? "1 file" : n + " files") + ")."; },
+    movedLeft: function (n) { return "Memory moved. " + (n === 1 ? "1 file changed during the copy and stayed" : n + " files changed during the copy and stayed") + " in the old folder."; },
+    switched: "Folder changed.",
     langSaved: "Language changed.",
     appsLead: "Connected apps can read and update your memory. After a change, restart the app: close it completely, including its icon near the clock, then open it again.",
     connected: "Connected",
@@ -469,6 +490,9 @@ var T = {
     addressDesc: "Available to apps that connect to a URL, while Recall is open.",
     settings: "Settings file",
     settingsDesc: "Contains Recall's settings, shared by all connected apps.",
+    errTitle: "Errors",
+    errDesc: "Recall keeps an error log on this computer, without the content of your pages. Copy it if you want to report one.",
+    errNone: "No errors so far.",
     expired: "Your session has expired. Open Recall again to continue.",
     closed: "Recall is not running. Open it again, then reload this page.",
     toSettings: "Settings",
@@ -536,6 +560,10 @@ var T = {
     did: { memory: function (n) { return n > 1 ? "saved " + n + " entries in" : "saved an entry in"; }, edit: function () { return "changed"; }, other: function () { return "updated"; } },
     today: "today", yesterday: "yesterday",
     care: "Needs attention",
+    keptNote: " changed while Recall was saving it.",
+    keptShow: "Show how it was",
+    keptOk: "It's fine",
+    keptLead: "This is the text from before the save. If something is missing in the page, copy it from here.",
     careKinds: { secret: "possible passwords or keys", "broken-link": "broken links", orphan: "pages without links", "old-idea": "ideas open for more than 30 days", "to-ingest": "sources to process", stale: "pages not updated for 6 months" },
     otherProblems: "other format problems. Ask a connected app to run maintenance on the memory.",
     nothingToFix: "No problems found.",
@@ -610,7 +638,19 @@ var T = {
     memoryLead: "La tua memoria è una cartella di pagine di testo. Le app collegate la leggono e la aggiornano, e tu puoi aprirla, modificarla o spostarla in qualsiasi momento.",
     folder: "Cartella della memoria",
     pages: function (n) { return n === 1 ? "1 pagina" : n + " pagine"; },
-    noMemory: "Qui non c'è ancora una memoria. Recall la creerà al prossimo avvio.",
+    lostTitle: "Non trovo la memoria",
+    lostHow: function (dir) { return "In " + dir + " non c'è nessuna memoria. Se l'hai spostata, indica dov'è adesso. Se è su un disco esterno, collegalo e torna su questa pagina."; },
+    deniedTitle: "Non riesco a leggere la memoria",
+    deniedHow: function (dir) { return "Il computer non permette a Recall di leggere " + dir + ". La memoria potrebbe essere intatta: dai il permesso nelle impostazioni del computer, poi torna su questa pagina."; },
+    deniedThere: "Il computer non permette a Recall di leggere questa cartella.",
+    lostFind: "Indica dov'è",
+    lostNew: "Creane una nuova",
+    noneThere: "In questa cartella non c'è nessuna memoria.",
+    restartNote: function (names) { return "Chiudi e riapri " + joinNames(names, "e") + ". Finché restano aperte usano la versione di prima, che può sovrascrivere i salvataggi delle altre app."; },
+    restartDone: "Fatto",
+    oldNote: function (dir) { return "Nella vecchia cartella " + dir + " ci sono ancora dei ricordi. Controlla che non ne manchi nessuno in quella nuova. Se li ha salvati lì un'app, scollegala e ricollegala dalle impostazioni."; },
+    openFolder: "Apri cartella",
+    ignore: "Ignora",
     open: "Apri",
     change: "Cambia",
     newFolder: "Nuova cartella",
@@ -626,8 +666,9 @@ var T = {
     useIt: "Usa questa memoria",
     otherThere: "Questa cartella contiene altri file. Scegli una cartella vuota o quella di una memoria.",
     confirm: "Cambia cartella",
-    moved: function (n) { return "Memoria spostata (" + n + " file). Riavvia le app collegate."; },
-    switched: "Cartella cambiata. Riavvia le app collegate.",
+    moved: function (n) { return "Memoria spostata (" + n + " file)."; },
+    movedLeft: function (n) { return "Memoria spostata. " + (n === 1 ? "1 file è cambiato durante la copia ed è rimasto" : n + " file sono cambiati durante la copia e sono rimasti") + " nella vecchia cartella."; },
+    switched: "Cartella cambiata.",
     langSaved: "Lingua modificata.",
     appsLead: "Le app collegate possono leggere e aggiornare la tua memoria. Dopo una modifica riavvia l'app: chiudila del tutto, anche dall'icona vicino all'orologio, e riaprila.",
     connected: "Collegata",
@@ -644,6 +685,9 @@ var T = {
     addressDesc: "Disponibile per le app che si collegano tramite URL, mentre Recall è aperto.",
     settings: "File delle impostazioni",
     settingsDesc: "Contiene le impostazioni di Recall, condivise da tutte le app collegate.",
+    errTitle: "Errori",
+    errDesc: "Recall tiene su questo computer un registro degli errori, senza il contenuto delle pagine. Copialo se vuoi segnalarne uno.",
+    errNone: "Nessun errore finora.",
     expired: "Sessione scaduta. Riapri Recall per continuare.",
     closed: "Recall non è in esecuzione. Riaprilo e ricarica la pagina.",
     toSettings: "Impostazioni",
@@ -711,6 +755,10 @@ var T = {
     did: { memory: function (n) { return n > 1 ? "ha salvato " + n + " voci in" : "ha salvato una voce in"; }, edit: function () { return "ha modificato"; }, other: function () { return "ha aggiornato"; } },
     today: "oggi", yesterday: "ieri",
     care: "Da controllare",
+    keptNote: " è cambiata mentre Recall la salvava.",
+    keptShow: "Mostra com'era",
+    keptOk: "Va bene così",
+    keptLead: "Questo è il testo di prima del salvataggio. Se nella pagina manca qualcosa, copialo da qui.",
     careKinds: { secret: "possibili password o chiavi", "broken-link": "collegamenti non funzionanti", orphan: "pagine senza collegamenti", "old-idea": "idee aperte da più di 30 giorni", "to-ingest": "fonti da elaborare", stale: "pagine non aggiornate da 6 mesi" },
     otherProblems: "altri problemi di formato. Chiedi a un'app collegata di eseguire la manutenzione della memoria.",
     nothingToFix: "Nessun problema rilevato.",
@@ -769,6 +817,14 @@ var T = {
       "That folder already holds other files. Pick an empty folder, or the folder of a memory.": "Questa cartella contiene altri file. Scegli una cartella vuota o quella di una memoria.",
       "There is no memory to move yet.": "Non c'è ancora una memoria da spostare.",
       "That folder already holds a memory: Recall never mixes two of them.": "Questa cartella contiene già una memoria. Recall non unisce due memorie.",
+      "There is no memory in that folder.": "In questa cartella non c'è nessuna memoria.",
+      "The new folder cannot be inside the old one, or the other way round.": "La nuova cartella non può essere dentro quella attuale, né contenerla.",
+      "That folder holds hidden files or is in use. Pick a folder that does not exist yet.": "Questa cartella contiene file nascosti o è in uso. Scegli una cartella che non esiste ancora.",
+      "The files in the memory keep changing. Close the programs that use them and try again.": "I file della memoria continuano a cambiare. Chiudi i programmi che li usano e riprova.",
+      "There is not enough space on that disk. The memory stays where it was.": "Su quel disco non c'è abbastanza spazio. La memoria resta dov'era.",
+      "Another program is using the files of the memory. Close it and try again.": "Un altro programma sta usando i file della memoria. Chiudilo e riprova.",
+      "Recall is busy with other saves. Try again.": "Recall sta finendo altri salvataggi. Riprova.",
+      "The memory is being moved to another folder. Try again in a few minutes.": "La memoria si sta spostando in un'altra cartella. Riprova tra qualche minuto.",
       "App not found on this computer.": "App non trovata su questo computer.",
       "Claude Code's claude command is not on this computer: copy the command instead.": "Il comando claude non è presente su questo computer. Copia il comando ed eseguilo nel terminale.",
       "The memory folder does not exist yet.": "La cartella della memoria non esiste ancora.",
@@ -833,7 +889,7 @@ function down(on) {
   document.getElementById("downbar").className = on && !restartWait ? "" : "hidden";
 }
 
-function tr(message) { return (L.errors && L.errors[message]) || message; }
+function tr(message) { return (L.errors && L.errors[message.replace(/^Not saved: /, "")]) || message; }
 
 function api(method, path, data) {
   return fetch(path, {
@@ -939,10 +995,9 @@ function welcome() {
 }
 
 function memoryPage() {
-  var hasMemory = S.memory.folder === "memory";
   var info = el("div", null, [
     el("div", { className: "path", text: S.kb }),
-    el("div", { className: "desc", text: hasMemory ? L.pages(S.memory.pages) : L.noMemory })
+    el("div", { className: "desc", text: L.pages(S.memory.pages) })
   ]);
   var panel = el("div", { className: "hidden" });
   var changeBtn = btn(L.change);
@@ -955,10 +1010,9 @@ function memoryPage() {
     if (input) input.focus();
   });
   var openBtn = btn(L.open, function () { api("POST", "/api/open").catch(function (e) { toast(e.message, true); }); });
-  if (!hasMemory) openBtn.disabled = true;
   var lang = langSelect(S.lang, "lang");
   lang.addEventListener("change", function () {
-    api("POST", "/api/memory", { kb: S.kb, lang: lang.value })
+    api("POST", "/api/settings", { lang: lang.value })
       .then(function () { return load(); })
       .then(function () { toast(L.langSaved); })
       .catch(function (e) { toast(e.message, true); });
@@ -972,28 +1026,69 @@ function memoryPage() {
   ];
 }
 
-function changer(close) {
+// The memory is not where the settings say: a disk that is away, or a folder moved by hand
+function lostMemory() { return S.configured && S.memory.folder !== "memory"; }
+
+function lostPage() {
+  var panel = el("div");
+  function ask(want) {
+    return function () {
+      panel.textContent = "";
+      panel.appendChild(changer(function () {}, want));
+      panel.querySelector("input").focus();
+    };
+  }
+  if (S.memory.folder === "denied") return [el("h1", { text: L.deniedTitle }), el("p", { className: "lead", style: "overflow-wrap:anywhere", text: L.deniedHow(S.kb) })];
+  return [
+    el("h1", { text: L.lostTitle }),
+    el("p", { className: "lead", style: "overflow-wrap:anywhere", text: L.lostHow(S.kb) }),
+    el("div", { className: "row-actions" }, [btn(L.lostFind, ask("find"), true), btn(L.lostNew, ask("new"))]),
+    panel
+  ];
+}
+
+// What the person has to do once, on top of the dashboard and of the settings
+function notices() {
+  function one(text, buttons) { return el("div", { className: "notice", role: "status" }, [el("p", { text: text }), el("div", { className: "row-actions" }, buttons)]); }
+  function away(patch) {
+    return function () { api("POST", "/api/settings", patch).then(load).catch(function (e) { toast(e.message, true); }); };
+  }
+  var open = S.claude.concat(S.apps).filter(function (a) { return a.connected; }).map(function (a) { return a.name; });
+  return [
+    S.restartApps && open.length ? one(L.restartNote(open), [btn(L.restartDone, away({ restartApps: false }))]) : null,
+    S.oldFolder ? one(L.oldNote(S.oldFolder), [
+      btn(L.openFolder, function () { api("POST", "/api/open", { old: true }).catch(function (e) { toast(e.message, true); }); }),
+      btn(L.ignore, away({ oldKb: null }))
+    ]) : null
+  ].filter(Boolean);
+}
+
+// want: "find" or "new" when the memory is lost, and there is nothing to move
+function changer(close, want) {
   var wrap = el("div");
-  var input = el("input", { type: "text", id: "newfolder", value: "", "aria-label": L.newFolder, spellcheck: false });
+  var label = want === "find" ? L.folder : L.newFolder;
+  var input = el("input", { type: "text", id: "newfolder", value: want === "new" ? S.kb : "", "aria-label": label, spellcheck: false });
   var result = el("div");
   function apply(mode, button) {
     busy(button, true);
     api("POST", "/api/memory", { kb: input.value, lang: S.lang, mode: mode })
-      .then(function (r) { toast(mode === "move" ? L.moved(r.moved) : L.switched); return load(); })
+      .then(function (r) { O = null; toast(mode !== "move" ? L.switched : r.left ? L.movedLeft(r.left) : L.moved(r.moved)); return load(); })
       .catch(function (e) { busy(button, false); toast(e.message, true); });
   }
   function check() {
     result.textContent = "";
     api("GET", "/api/folder?path=" + encodeURIComponent(input.value)).then(function (r) {
+      if (r.folder === "denied") { result.appendChild(el("p", { className: "note bad", text: L.deniedThere })); return; }
       if (r.folder === "other") { result.appendChild(el("p", { className: "note bad", text: L.otherThere })); return; }
       if (r.folder === "memory") {
         result.appendChild(el("p", { className: "note", text: L.memoryThere }));
-        result.appendChild(el("div", { className: "welcome-go" }, [btn(L.useIt, function (e) { apply("new", e.currentTarget); }, true)]));
+        result.appendChild(el("div", { className: "welcome-go" }, [btn(L.useIt, function (e) { apply("find", e.currentTarget); }, true)]));
         return;
       }
-      var hasMemory = S.memory.folder === "memory";
-      var move = el("input", { type: "radio", name: "mode", value: "move", checked: hasMemory, disabled: !hasMemory });
-      var fresh = el("input", { type: "radio", name: "mode", value: "new", checked: !hasMemory });
+      if (want === "find") { result.appendChild(el("p", { className: "note bad", text: L.noneThere })); return; }
+      if (want) { result.appendChild(el("div", { className: "welcome-go" }, [btn(L.startNew, function (e) { apply("new", e.currentTarget); }, true)])); return; }
+      var move = el("input", { type: "radio", name: "mode", value: "move", checked: true });
+      var fresh = el("input", { type: "radio", name: "mode", value: "new" });
       result.appendChild(el("p", { className: "desc", text: L.emptyThere }));
       result.appendChild(el("label", { className: "radio" }, [move, el("span", null, [L.moveHere, el("small", { text: L.moveHereDesc })])]));
       result.appendChild(el("label", { className: "radio" }, [fresh, el("span", null, [L.startNew, el("small", { text: L.startNewDesc })])]));
@@ -1002,7 +1097,7 @@ function changer(close) {
   }
   input.addEventListener("keydown", function (e) { if (e.key === "Enter") check(); if (e.key === "Escape") { wrap.remove(); close(); } });
   wrap.appendChild(el("div", { className: "item stack" }, [
-    el("div", { className: "info" }, [el("div", { className: "name", text: L.newFolder }), el("div", { className: "desc", text: L.newFolderDesc })]),
+    el("div", { className: "info" }, [el("div", { className: "name", text: label }), el("div", { className: "desc", text: L.newFolderDesc })]),
     input,
     el("div", { className: "row-actions" }, [btn(L.check, check), btn(L.cancel, function () { wrap.remove(); close(); })])
   ]));
@@ -1042,6 +1137,14 @@ function appsPage() {
 }
 
 function devPage() {
+  var last = el("p", { className: "desc", text: L.errNone });
+  var copy = btn(L.copy);
+  copy.disabled = true;
+  api("GET", "/api/errors").then(function (r) {
+    if (!r.count) return;
+    last.replaceWith(el("code", { className: "was", text: r.text.trim().split("\\n").slice(-5).join("\\n") }));
+    copy.replaceWith(copyButton(r.text));
+  }).catch(function (e) { toast(e.message, true); });
   return [
     el("h1", { text: L.sections.dev }),
     el("p", { className: "lead", text: L.devLead }),
@@ -1053,6 +1156,11 @@ function devPage() {
     el("div", { className: "item stack" }, [
       el("div", { className: "info" }, [el("div", { className: "name", text: L.settings }), el("div", { className: "desc", text: L.settingsDesc })]),
       el("code", { text: S.settingsFile })
+    ]),
+    el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.errTitle }), el("div", { className: "desc", text: L.errDesc })]),
+      last,
+      el("div", { className: "row-actions" }, [copy])
     ])
   ];
 }
@@ -1319,10 +1427,10 @@ function renderShell() {
   document.getElementById("version").textContent = L.version(S.version);
   nav.textContent = "";
   app.textContent = "";
-  if (!S.configured) {
+  if (!S.configured || lostMemory()) {
     nav.className = "hidden";
     back.className = "back hidden";
-    welcome().forEach(function (n) { if (n) app.appendChild(n); });
+    (S.configured ? lostPage() : welcome()).forEach(function (n) { if (n) app.appendChild(n); });
     return;
   }
   nav.className = "";
@@ -1336,7 +1444,7 @@ function renderShell() {
     b.addEventListener("click", function () { section = id; renderShell(); app.querySelector("h1").focus(); });
     nav.appendChild(b);
   });
-  PAGES[section]().forEach(function (n) { if (n) app.appendChild(n); });
+  notices().concat(PAGES[section]()).forEach(function (n) { if (n) app.appendChild(n); });
   var h = app.querySelector("h1");
   if (h) h.tabIndex = -1;
 }
@@ -1346,7 +1454,7 @@ function render() {
   L = T[S.lang] || T.en;
   document.documentElement.lang = S.lang;
   applyTheme(S.theme);
-  var dash = S.configured && location.hash !== "#settings";
+  var dash = S.configured && !lostMemory() && location.hash !== "#settings";
   document.getElementById("dash").className = dash ? "" : "hidden";
   document.getElementById("shell").className = dash ? "shell hidden" : "shell";
   if (!dash) shownMode = null;
@@ -1417,6 +1525,7 @@ function renderDash() {
   document.getElementById("search").placeholder = L.search;
   document.getElementById("search").setAttribute("aria-label", L.search);
   document.getElementById("graph").setAttribute("aria-label", L.graphLabel);
+  document.getElementById("notices").replaceChildren.apply(document.getElementById("notices"), notices());
   if (!O) { loadOverview().then(renderDash).catch(function (e) { toast(e.message, true); }); return; }
   if (!started) {
     started = true;
@@ -1478,12 +1587,19 @@ function renderRight() {
   if (rightView.indexOf("care:") === 0) return showConcerned(rightView.slice(5), false);
   if (rightView.indexOf("list:") === 0) return showEntries(rightView.slice(5), false);
   if (rightView === "time") return showMoment(false);
+  // A refresh must not close the old text while the person copies from it
+  if (rightView === "kept" && document.querySelector("#right .was")) return;
   rightView = "activity";
   markLeft();
   var c = document.getElementById("right");
   c.textContent = "";
   // What needs fixing comes first; with nothing to fix, the quiet line goes below the changes
-  var care = [];
+  var care = O.kept.map(function (k) {
+    return el("div", { className: "issue" }, [
+      el("div", null, [nodes[k.path] ? pageButton(k.path) : nameOf(k.path), L.keptNote]),
+      el("div", { className: "row-actions" }, [btn(L.keptShow, function () { showKept(k); }), btn(L.keptOk, function () { keptDone(k); })])
+    ]);
+  });
   MAIN.forEach(function (k) {
     var n = O.problems.filter(function (p) { return p.kind === k; }).length;
     if (n) care.push(el("button", { type: "button", className: "care" + (k === "secret" ? " bad" : ""), on: { click: function () { showConcerned(k, true); } } }, [el("strong", { text: String(n) }), el("span", { text: L.careKinds[k] })]));
@@ -1516,6 +1632,28 @@ function renderRight() {
     c.appendChild(el("h2", { text: L.care }));
     c.appendChild(el("p", { className: "more", text: L.nothingToFix }));
   }
+}
+
+function keptDone(k) {
+  rightView = "activity";
+  api("POST", "/api/kept/done", { id: k.id }).then(loadOverview).then(renderDash).catch(function (e) { toast(e.message, true); });
+}
+
+// The text a page had before a save that met somebody else's change
+function showKept(k) {
+  rightView = "kept";
+  markLeft();
+  api("GET", "/api/kept?id=" + encodeURIComponent(k.id)).then(function (r) {
+    if (rightView !== "kept") return;
+    var c = document.getElementById("right");
+    var title = el("h3", { text: nameOf(k.path), tabIndex: -1 });
+    c.textContent = "";
+    c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.back, function () { rightView = "activity"; renderRight(); })]));
+    c.appendChild(el("div", { className: "meta", text: L.keptLead }));
+    c.appendChild(el("div", { className: "acts" }, [btn(L.keptOk, function () { keptDone(k); }, true), copyButton(r.text)]));
+    c.appendChild(el("code", { className: "was", text: r.text }));
+    title.focus();
+  }).catch(function (e) { rightView = "activity"; toast(e.message, true); });
 }
 
 // The pages a kind of problem concerns; the graph moves to the first one
@@ -2402,8 +2540,15 @@ document.getElementById("graph").addEventListener("blur", redraw);
 window.addEventListener("hashchange", function () { if (S) render(); });
 // Back on the window: read the memory again, an AI may have saved something meanwhile
 window.addEventListener("focus", function () {
-  if (!S || !S.configured || location.hash === "#settings") return;
-  api("GET", "/api/state").then(function (s) { S = s; return loadOverview(); }).then(renderDash).catch(function () {});
+  if (!S || !S.configured) return;
+  var was = lostMemory();
+  if (location.hash === "#settings" && !was) return;
+  api("GET", "/api/state").then(function (s) {
+    S = s;
+    // Drawn again only when it is found or lost: the person may be pasting its folder right now
+    if (was !== lostMemory()) { O = null; render(); }
+    else if (!was) return loadOverview().then(renderDash);
+  }).catch(function () {});
 });
 
 function load() {

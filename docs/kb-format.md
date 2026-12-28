@@ -21,7 +21,7 @@ attachments/    images and other files linked from pages
 
 Nothing else belongs at the top level. Files and folders the user adds are left alone; `lint` lists them so they can be moved or kept on purpose. Hidden files and folders (starting with a dot, like `.git` or `.obsidian`) are ignored.
 
-When Recall starts on a folder that does not exist or has no pages, it creates the base files: `README.md` in the memory language, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `index.md` and `log.md`. The other folders appear when the first page needs them. Recall never overwrites a file that exists.
+A new memory is created from the dashboard or by `recall setup`, in a folder that does not exist or has no pages. Recall puts the base files there: `README.md` in the memory language, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `index.md` and `log.md`. The other folders appear when the first page needs them. Recall never overwrites a file that exists.
 
 ## Topics
 
@@ -66,7 +66,7 @@ updated: 2026-12-03
 
 Optional keys: `description` (one line, used in the index), and for projects `status`, `repo_path`, `repo_url`. Journal pages have `type: journal` and `date`.
 
-`ok` lists problems the person dismissed from the dashboard, so maintenance stops reporting them: `orphan` (nothing links here, on purpose), `link:<page>` (a link kept on purpose to a page still to write) and `secret:<hash>` (one match that is not a secret; the hash is 4 characters of its sha256, never the text). Only the person sets it.
+`ok` lists problems the user dismissed from the dashboard, so maintenance stops reporting them: `orphan` (nothing links here, on purpose), `link:<page>` (a link kept on purpose to a page still to write) and `secret:<hash>` (one match that is not a secret; the hash is 4 characters of its sha256, never the text). Only the user sets it.
 
 ## Entries
 
@@ -85,4 +85,4 @@ Old entries are struck through with a note and a date, never deleted. On a topic
 
 ## Migration
 
-`recall migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders, adds the missing base files and lists what it cannot decide alone.
+`recall migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders, adds the missing base files and lists what it cannot decide alone. The folder must exist: `migrate` does not create one.

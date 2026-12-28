@@ -38,7 +38,7 @@ writeFileSync(config, JSON.stringify({
   output: path.join(out, "sea-prep.blob"),
   disableExperimentalSEAWarning: true,
   useCodeCache: false,
-  // src/launcher.ts gives it to Recall.app
+  // src/computer/launcher.ts gives it to Recall.app
   assets: mac ? { "mac.png": path.join(root, "assets", "mac.png") } : {},
 }));
 run(process.execPath, ["--experimental-sea-config", config]);

@@ -4,9 +4,10 @@
 import http from "node:http";
 import { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { createServer } from "./server.js";
-import { Options } from "./memory.js";
-import { Storage } from "./storage.js";
+import { logError } from "../computer/errors.js";
+import { createServer } from "../mcp/server.js";
+import { Options } from "../memory/memory.js";
+import type { Storage } from "../memory/storage.js";
 import { Dashboard, handleDashboard } from "./dashboard.js";
 
 export const HOST = "127.0.0.1";
@@ -33,11 +34,7 @@ function reply(res: http.ServerResponse, status: number, message: string) {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
 }
 
-// A fixed memory, or a function that reads the settings at every request, so the server follows a
-// folder changed from the dashboard without restarting
-export type Target = Storage | string | (() => Promise<{ kb: string; opts: Options }>);
-
-export function startHttp(target: Target, opts: Options, port: number, dashboard?: Omit<Dashboard, "mcpUrl">): Promise<http.Server> {
+export function startHttp(storage: Storage, opts: () => Promise<Options>, port: number, dashboard?: Omit<Dashboard, "mcpUrl">): Promise<http.Server> {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${HOST}`);
     // The real port, also when the caller asked for any free one (0)
@@ -46,15 +43,14 @@ export function startHttp(target: Target, opts: Options, port: number, dashboard
     try {
       if (dashboard && (await handleDashboard(req, res, url, { ...dashboard, mcpUrl: `http://${HOST}:${bound}/mcp` }))) return;
     } catch (e) {
+      await logError("dashboard", e);
       if (!res.headersSent) reply(res, 500, (e as Error).message);
       return;
     }
     if (url.pathname !== "/mcp") return reply(res, 404, "Recall listens on /mcp.");
-    // Stateless: every request gets its own MCP server, and the files are the only shared state.
-    // All inside the try: a memory folder that cannot be opened must answer 500, not stop the program
+    // Stateless: every request gets its own MCP server, and the files are the only shared state
     try {
-      const now = typeof target === "function" ? await target() : { kb: target, opts };
-      const mcp = createServer(now.kb, now.opts);
+      const mcp = createServer(storage, opts, logError);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => {
         void transport.close();
@@ -63,6 +59,7 @@ export function startHttp(target: Target, opts: Options, port: number, dashboard
       await mcp.connect(transport);
       await transport.handleRequest(req, res);
     } catch (e) {
+      await logError("mcp", e);
       if (!res.headersSent) reply(res, 500, (e as Error).message);
     }
   });

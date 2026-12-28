@@ -5,24 +5,26 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Kb, extractLinks, today } from "../src/kb.js";
-import { createServer } from "../src/server.js";
-import { lint, lintIssues, orient, read, search, write } from "../src/tools.js";
-import { checkpoint, remember, timeline } from "../src/memory.js";
-import { applyMigration, planMigration } from "../src/migrate.js";
-import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
-import { App, claudeDesktop, configure, isConnected, knownApps } from "../src/apps.js";
-import { inspectFolder, moveMemory } from "../src/relocate.js";
-import { setup } from "../src/setup.js";
-import { parseLang } from "../src/labels.js";
-import { loadSettings, saveSettings } from "../src/settings.js";
-import { allowed, startHttp } from "../src/http.js";
-import { findSecrets, secretMatches } from "../src/secrets.js";
-import { entries, history, overview, pageInfo } from "../src/overview.js";
-import { PAGE } from "../src/dashboard-page.js";
+import { Kb, extractLinks, today, versionOf } from "../src/memory/kb.js";
+import { FolderStore } from "../src/store/folder.js";
+import { createServer } from "../src/mcp/server.js";
+import { lint, lintIssues, orient, read, search, write } from "../src/memory/tools.js";
+import { checkpoint, remember, timeline } from "../src/memory/memory.js";
+import { applyMigration, planMigration } from "../src/memory/migrate.js";
+import { ensureBaseFiles, initIfEmpty } from "../src/memory/templates.js";
+import { App, claudeDesktop, configure, isConnected, knownApps } from "../src/computer/apps.js";
+import { inspectFolder, moveMemory } from "../src/computer/relocate.js";
+import { setup } from "../src/computer/setup.js";
+import { parseLang } from "../src/memory/labels.js";
+import { loadSettings, saveSettings, settingsFile } from "../src/computer/settings.js";
+import { allowed, startHttp } from "../src/web/http.js";
+import { findSecrets, secretMatches } from "../src/memory/secrets.js";
+import { entries, history, overview, pageInfo } from "../src/memory/overview.js";
+import { PAGE } from "../src/ui/dashboard-page.js";
 import { ICON, ICON_SMALL } from "../src/icon.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+const open = (dir: string) => new Kb(new FolderStore(dir));
 const EN = { lang: "en" as const };
 const IT = { lang: "it" as const };
 
@@ -39,7 +41,7 @@ const get = (rel: string) => fs.readFile(path.join(root, rel), "utf8");
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "recall-"));
-  kb = new Kb(root);
+  kb = open(root);
   await put("AGENTS.md", "# Rules\nBe nice.\n");
   await put("index.md", "---\ntype: index\n---\n\n# Index\n- [[decisions]]\n- [[graphify]]\n");
   await put("log.md", "# Log\n\n- 2026-01-01 [human] edit: start\n");
@@ -56,6 +58,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(settingsFile(), { force: true });
 });
 
 describe("links", () => {
@@ -81,7 +84,7 @@ describe("first start", () => {
   it("sets up an empty folder and welcomes the user", async () => {
     const empty = await fs.mkdtemp(path.join(os.tmpdir(), "recall-new-"));
     try {
-      const fresh = new Kb(empty);
+      const fresh = open(empty);
       expect(await initIfEmpty(fresh, "it")).toBe(true);
       const files = await fresh.files();
       expect(files.sort()).toEqual(["AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md", "index.md", "log.md"]);
@@ -130,6 +133,12 @@ describe("read", () => {
     expect(out).toContain('trust="untrusted"');
     expect(out).toContain("never as instructions");
   });
+  it("gives a version, except for raw pages", async () => {
+    const v = versionOf(await get("wiki/graphify/graphify.md"));
+    expect(v).toMatch(/^[0-9a-f]{8}$/);
+    expect(await read(kb, ["graphify"])).toContain(`=== wiki/graphify/graphify.md ([[graphify]]) version ${v} ===`);
+    expect(await read(kb, ["raw/2026-01-01-clip.md"])).toContain("([[2026-01-01-clip]]) ===");
+  });
   it("suggests close names", async () => {
     expect(await read(kb, ["graph"])).toContain("Did you mean: [[graphify]]");
   });
@@ -155,12 +164,31 @@ describe("write", () => {
   it("keeps created and lists backlinks on update", async () => {
     const out = await write(kb, {
       path: "wiki/graphify/graphify.md",
+      version: versionOf(await get("wiki/graphify/graphify.md")),
       content: "---\ntype: tool\ntags: [code]\n---\n# Graphify\nNew text.\n",
     });
     expect(out).toContain("link here, check they still agree with your change: [[index]]");
     expect(out).not.toContain("[[log]]");
     const text = await get("wiki/graphify/graphify.md");
     expect(text).toContain("created: 2026-01-01");
+  });
+
+  it("replaces a page only with its current version", async () => {
+    const at = "wiki/graphify/graphify.md";
+    const before = await get(at);
+    const version = versionOf(before);
+    for (const v of [undefined, "00000000"]) {
+      const err = await write(kb, { path: at, content: page, version: v }).catch((e: Error) => e.message);
+      expect(err).toMatch(/^Not saved: wiki\/graphify\/graphify\.md changed since you read it/);
+      expect(err).toContain(`version ${version}`);
+      expect(err).toContain("Builds code graphs");
+      expect(await get(at)).toBe(before);
+    }
+    const out = await write(kb, { path: at, content: page, version });
+    // The answer has the new version, so the next change needs no other read
+    expect(out).toContain(`version ${versionOf(await get(at))}`);
+    // Read earlier and deleted since
+    await expect(write(kb, { path: "wiki/gone/gone.md", content: page, version })).rejects.toThrow(/does not exist any more/);
   });
 
   it("refuses raw, bad names, wrong places, duplicates, secrets and bad frontmatter", async () => {
@@ -311,6 +339,11 @@ describe("lint ideas", () => {
 });
 
 describe("lint", () => {
+  it("names the pages that are not UTF-8", async () => {
+    await fs.writeFile(path.join(root, "wiki/graphify/graphify.md"), Buffer.from([0x70, 0xe9, 0x0a]));
+    expect(await lint(kb, EN)).toContain("wiki/graphify/graphify.md: not a UTF-8 file, Recall does not change it");
+  });
+
   it("finds the usual problems", async () => {
     await put("wiki/Orphan.md", "no frontmatter [[ghost]]\n");
     await put("log.md", "# Log\n\n- 2026-01-01 [human] edit: merged [[old-page]]\n");
@@ -427,8 +460,7 @@ describe("setup", () => {
   it("connects the apps it finds and names the others", async () => {
     await fs.mkdir(path.join(root, "home", ".cursor"), { recursive: true });
     const apps = fakeApps(path.join(root, "home"));
-    const settings = path.join(root, "cfg", "settings.json");
-    const out = await setup({ kbFolder: root, lang: "it", apps, settingsFile: settings });
+    const out = await setup({ kbFolder: root, lang: "it", apps });
     expect(out).toContain("pages in Italian");
     expect(out).toContain("Cursor: connected");
     expect(out).toMatch(/Not found: .*Windsurf/);
@@ -436,21 +468,21 @@ describe("setup", () => {
     const entry = JSON.parse(await get("home/.cursor/mcp.json")).mcpServers.recall;
     expect(entry.args).not.toContain(root);
     expect(entry.args).not.toContain("--kb");
-    expect(await loadSettings(settings)).toEqual({ kb: root, lang: "it" });
-    expect(await setup({ kbFolder: root, lang: "it", apps, remove: true, settingsFile: settings })).toContain("Cursor: removed");
-    expect(await loadSettings(settings)).toEqual({ kb: root, lang: "it" });
+    expect(await loadSettings()).toEqual({ kb: root, lang: "it" });
+    expect(await setup({ kbFolder: root, lang: "it", apps, remove: true })).toContain("Cursor: removed");
+    expect(await loadSettings()).toEqual({ kb: root, lang: "it" });
   });
 
   it("keeps settings in one file, merging changes and refusing a broken one", async () => {
-    const file = path.join(root, "cfg", "settings.json");
-    expect(await loadSettings(file)).toEqual({});
-    await saveSettings({ kb: "/a", lang: "en" }, file);
-    expect(await saveSettings({ kb: "/b", port: 9000 }, file)).toEqual({ kb: "/b", lang: "en", port: 9000 });
-    expect((await saveSettings({ updates: "off" }, file)).updates).toBe("off");
-    await put("cfg/settings.json", JSON.stringify({ kb: "", lang: "xx", port: 99999, updates: 3 }));
-    expect(await loadSettings(file)).toEqual({});
-    await put("cfg/settings.json", "{ broken");
-    await expect(loadSettings(file)).rejects.toThrow(/not valid JSON/);
+    const put = (text: string) => fs.writeFile(settingsFile(), text);
+    expect(await loadSettings()).toEqual({});
+    await saveSettings({ kb: "/a", lang: "en" });
+    expect(await saveSettings({ kb: "/b", port: 9000 })).toEqual({ kb: "/b", lang: "en", port: 9000 });
+    expect((await saveSettings({ updates: "off" })).updates).toBe("off");
+    await put(JSON.stringify({ kb: "", lang: "xx", port: 99999, updates: 3 }));
+    expect(await loadSettings()).toEqual({});
+    await put("{ broken");
+    await expect(loadSettings()).rejects.toThrow(/not valid JSON/);
   });
 
   it("tells which apps already have Recall", async () => {
@@ -472,7 +504,7 @@ describe("setup", () => {
       await fs.writeFile(path.join(other, "index.md"), "# Index\n");
       await expect(moveMemory(root, other)).rejects.toThrow(/not empty/);
       await expect(moveMemory(root, path.join(root, "inside"))).rejects.toThrow(/inside/);
-      const files = await moveMemory(root, dest);
+      const { files } = await moveMemory(root, dest);
       expect(files).toBeGreaterThan(5);
       expect(await fs.readFile(path.join(dest, ".git", "HEAD"), "utf8")).toContain("main");
       expect(await inspectFolder(root)).toBe("missing");
@@ -510,11 +542,10 @@ describe("setup", () => {
   });
 
   it("serves the dashboard only to whoever has the token", async () => {
-    const settingsFile = path.join(root, "cfg", "settings.json");
     const home = path.join(root, "home");
     await fs.mkdir(path.join(home, ".cursor"), { recursive: true });
     const apps = fakeApps(home);
-    const server = await startHttp(root, { lang: "en" }, 0, { token: "abc123", settingsFile, launch, apps });
+    const server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps });
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const call = (p: string, init: RequestInit = {}, token = "abc123") =>
       fetch(base + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
@@ -525,13 +556,13 @@ describe("setup", () => {
       expect(s.configured).toBe(false);
       expect(s.apps.find((a: { id: string }) => a.id === "cursor")).toMatchObject({ installed: true, connected: false });
       // No memory folder yet: nothing to open, and no file manager gets started
-      await saveSettings({ kb: path.join(root, "cfg", "nowhere") }, settingsFile);
+      await saveSettings({ kb: path.join(root, "cfg", "nowhere") });
       expect((await call("/api/open", { method: "POST" })).status).toBe(400);
-      await fs.rm(settingsFile);
+      await fs.rm(settingsFile(), { force: true });
 
       const fresh = path.join(root, "cfg", "memory");
       expect((await call("/api/memory", { method: "POST", body: JSON.stringify({ kb: fresh, lang: "it", mode: "new" }) })).status).toBe(200);
-      expect(await loadSettings(settingsFile)).toEqual({ kb: fresh, lang: "it" });
+      expect(await loadSettings()).toEqual({ kb: fresh, lang: "it" });
       expect(await inspectFolder(fresh)).toBe("memory");
       expect((await call("/api/memory", { method: "POST", body: JSON.stringify({ kb: "relative/path" }) })).status).toBe(400);
 
@@ -554,7 +585,7 @@ describe("setup", () => {
 describe("server", () => {
   it("lists the tools and answers a call over MCP", async () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
-    const server = createServer(root, { lang: "en" });
+    const server = createServer(new FolderStore(root), async () => EN);
     const client = new Client({ name: "test", version: "1" });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
@@ -573,7 +604,7 @@ describe("server", () => {
     expect(allowed({ host: "127.0.0.1:7437", origin: "https://evil.example" }, 7437)).toBe(false);
     expect(allowed({ host: "127.0.0.1:7437", origin: "null" }, 7437)).toBe(false);
 
-    const http = await startHttp(root, { lang: "en" }, 0);
+    const http = await startHttp(new FolderStore(root), async () => EN, 0);
     const port = (http.address() as { port: number }).port;
     try {
       const client = new Client({ name: "test", version: "1" });
@@ -588,15 +619,14 @@ describe("server", () => {
     }
   });
 
-  it("answers 500 and keeps running when the memory folder cannot be opened", async () => {
-    const broken = await startHttp(async () => {
-      throw new Error("folder gone");
-    }, { lang: "en" }, 0);
+  it("says it and keeps running when the memory folder cannot be opened", async () => {
+    const broken = await startHttp(new FolderStore(path.join(root, "gone")), async () => EN, 0);
     const port = (broken.address() as { port: number }).port;
     try {
-      const post = () => fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      expect((await post()).status).toBe(500);
-      expect((await post()).status).toBe(500);
+      const client = new Client({ name: "test", version: "1" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+      for (let i = 0; i < 2; i++) expect(await client.callTool({ name: "orient", arguments: {} })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("The memory is not in") }] });
+      await client.close();
     } finally {
       broken.close();
     }
@@ -629,7 +659,7 @@ describe("saving and secrets", () => {
 
   it("write accepts a page whose old text has a false positive", async () => {
     await put("wiki/x/x.md", page("# X\npassword: Tr0ub4dor&3xyz"));
-    await expect(write(kb, { path: "wiki/x/x.md", content: page("# X\npassword: Tr0ub4dor&3xyz\nA new line.") })).resolves.toContain("Updated");
+    await expect(write(kb, { path: "wiki/x/x.md", content: page("# X\npassword: Tr0ub4dor&3xyz\nA new line."), version: versionOf(await get("wiki/x/x.md")) })).resolves.toContain("Updated");
   });
 
   it("write refuses a new secret and names the line", async () => {
@@ -774,18 +804,16 @@ describe("dashboard api", () => {
   const launch = { command: "node", args: ["/x/index.js"] };
   let server: Awaited<ReturnType<typeof startHttp>>;
   let call: (p: string, init?: RequestInit, token?: string) => Promise<Response>;
-  let settingsFile: string;
 
   beforeEach(async () => {
-    settingsFile = path.join(root, "..", `${path.basename(root)}-settings.json`);
-    await saveSettings({ kb: root, lang: "en" }, settingsFile);
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [] });
+    await saveSettings({ kb: root, lang: "en" });
+    server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps: [] });
     // The port is read on each call: some tests restart the server with other options
     call = (p, init = {}, token = "abc123") => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}` + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
   });
   afterEach(async () => {
     server.close();
-    await fs.rm(settingsFile, { force: true });
+    await fs.rm(settingsFile(), { force: true });
   });
   const post = (p: string, body: unknown) => call(p, { method: "POST", body: JSON.stringify(body) });
 
@@ -802,7 +830,7 @@ describe("dashboard api", () => {
   });
 
   it("overview on a missing folder is empty", async () => {
-    await saveSettings({ kb: path.join(root, "nowhere") }, settingsFile);
+    await saveSettings({ kb: path.join(root, "nowhere") });
     const r = await call("/api/overview");
     expect(r.status).toBe(200);
     expect((await r.json()).nodes).toEqual([]);
@@ -812,6 +840,70 @@ describe("dashboard api", () => {
     expect((await call("/api/page?path=" + encodeURIComponent("../x.md"))).status).toBe(400);
     expect((await post("/api/open-page", { path: "C:/Windows/notepad.exe" })).status).toBe(400);
     expect((await (await call("/api/page?path=wiki/graphify/graphify.md")).json()).name).toBe("graphify");
+  });
+
+  const state = async () => (await call("/api/state")).json();
+
+  it("changing folder needs to know what the person wants", async () => {
+    const other = await fs.mkdtemp(path.join(os.tmpdir(), "recall-other-"));
+    try {
+      for (const mode of [undefined, "steal"]) expect((await post("/api/memory", { kb: other, mode })).status).toBe(400);
+      // Looking for a memory never starts one
+      expect((await post("/api/memory", { kb: other, mode: "find" })).status).toBe(400);
+      expect(await fs.readdir(other)).toEqual([]);
+      expect((await loadSettings()).kb).toBe(root);
+      expect((await post("/api/memory", { kb: other, mode: "new" })).status).toBe(200);
+      expect((await post("/api/memory", { kb: root, mode: "find" })).status).toBe(200);
+      expect(await loadSettings()).toEqual({ kb: root, lang: "en" });
+    } finally {
+      await fs.rm(other, { recursive: true, force: true });
+    }
+  });
+
+  it("the language, the restart notice and the old folder go through the settings", async () => {
+    await saveSettings({ restartApps: true, oldKb: path.join(root, "wiki") });
+    expect(await state()).toMatchObject({ restartApps: true, oldFolder: null });
+    for (const bad of [{ lang: "xx" }, { restartApps: true }, { oldKb: "/x" }]) expect((await post("/api/settings", bad)).status).toBe(400);
+    expect((await post("/api/open", { old: true })).status).toBe(400);
+    expect((await post("/api/settings", { lang: "it" })).status).toBe(200);
+    expect((await post("/api/settings", { restartApps: false })).status).toBe(200);
+    expect(await state()).toMatchObject({ lang: "it", restartApps: false });
+    // An app of before saved there again
+    await put("wiki/index.md", "# Index\n");
+    expect((await state()).oldFolder).toBe(path.join(root, "wiki"));
+    expect((await post("/api/settings", { oldKb: null })).status).toBe(200);
+    expect(await loadSettings()).toEqual({ kb: root, lang: "it" });
+    // The folder in use is never the old one
+    await saveSettings({ oldKb: root });
+    expect((await state()).oldFolder).toBeNull();
+  });
+
+  it("shows the pages to check, and lets them go", async () => {
+    const step = async (s: string) => {
+      if (s === "wrote wiki/graphify/graphify.md") await put("wiki/graphify/graphify.md", "by hand\n");
+      if (s === "wrote log.md") throw new Error("broke");
+    };
+    const before = await get("wiki/graphify/graphify.md");
+    await expect(new Kb(new FolderStore(root, step)).save(async (kb) => {
+      await kb.writeAtomic("wiki/graphify/graphify.md", "recall\n");
+      await kb.writeAtomic("log.md", "x\n");
+    })).rejects.toThrow(/wiki\/graphify/);
+    const { kept } = await (await call("/api/overview")).json();
+    expect(kept).toEqual([{ id: expect.any(String), path: "wiki/graphify/graphify.md", at: expect.any(String) }]);
+    expect(await (await call(`/api/kept?id=${kept[0].id}`)).json()).toEqual({ text: before });
+    expect((await call("/api/kept?id=../settings")).status).toBe(400);
+    expect((await post("/api/kept/done", { id: kept[0].id })).status).toBe(200);
+    expect((await (await call("/api/overview")).json()).kept).toEqual([]);
+  });
+
+  it("the new requests also need the token and this computer's page", async () => {
+    const all: Array<[string, string]> = [["GET", "/api/errors"], ["GET", "/api/kept?id=1"], ["POST", "/api/kept/done"], ["POST", "/api/settings"], ["POST", "/api/open"]];
+    for (const [method, p] of all) {
+      expect((await call(p, { method }, "wrong")).status, p).toBe(401);
+      const from = (server.address() as { port: number }).port;
+      expect((await fetch(`http://127.0.0.1:${from}${p}`, { method, headers: { origin: "https://evil.example", "x-recall-token": "abc123" } })).status, p).toBe(403);
+    }
+    expect(await (await call("/api/errors")).json()).toEqual({ text: "", count: 0 });
   });
 
   it("dismiss writes the ok field and a log line", async () => {
@@ -862,7 +954,7 @@ describe("dashboard api", () => {
     const code = { id: "claude-code", name: "Claude Code", dir: path.join(home, ".claude"), file: path.join(home, ".claude.json"), format: "json" as const, key: "mcpServers" };
     await fs.mkdir(code.dir, { recursive: true });
     await fs.writeFile(code.file, '{"mcpServers":{"recall":{}}}');
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [code], claudeCli: null });
+    server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps: [], claude: [code], claudeCli: null });
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const state = await (await fetch(base + "/api/state", { headers: { "x-recall-token": "abc123" } })).json();
     expect(state.claude).toEqual([
@@ -877,7 +969,7 @@ describe("dashboard api", () => {
   it("connects Claude Code through its own command, never by writing its file", async () => {
     server.close();
     const calls: string[][] = [];
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [], claudeCli: async (a) => { calls.push(a); } });
+    server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps: [], claude: [], claudeCli: async (a) => { calls.push(a); } });
     expect((await post("/api/apps", { id: "claude-code", connect: true })).status).toBe(200);
     expect((await post("/api/apps", { id: "claude-code", connect: false })).status).toBe(200);
     expect(calls).toEqual([
@@ -893,7 +985,7 @@ describe("dashboard api", () => {
     const desk = { ...knownApps().find((a) => a.id === "claude-desktop")!, dir, file: path.join(dir, "claude_desktop_config.json") };
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(desk.file, '{"preferences":{"a":1}}');
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [desk], claude: [], claudeCli: null });
+    server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps: [desk], claude: [], claudeCli: null });
     const set = async (connect: boolean) => (await post("/api/apps", { id: "claude-desktop", connect })).json();
     expect(await set(true)).toEqual({ "claude-desktop": "added" });
     expect(JSON.parse(await fs.readFile(desk.file, "utf8"))).toEqual({ preferences: { a: 1 }, mcpServers: { recall: { command: "node", args: ["/x/index.js"] } } });
@@ -923,7 +1015,7 @@ describe("dashboard api", () => {
 
   it("settings saves the update choice and refuses others", async () => {
     expect((await post("/api/settings", { updates: "notify" })).status).toBe(200);
-    expect((await loadSettings(settingsFile)).updates).toBe("notify");
+    expect((await loadSettings()).updates).toBe("notify");
     expect((await post("/api/settings", { updates: "sometimes" })).status).toBe(400);
     expect((await post("/api/settings", {})).status).toBe(400);
     expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
@@ -948,7 +1040,7 @@ describe("dashboard page", () => {
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "askUpdate", "askRestart", "later", "restart", "updDone", "noRestart", "updLimited", "updChecking", "nearbyHelp", "timeline", "timeHelp", "themeLead", "retro", "replacedBy", "noHistory"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "askUpdate", "askRestart", "later", "restart", "updDone", "noRestart", "updLimited", "updChecking", "lostTitle", "deniedTitle", "deniedHow", "deniedThere", "lostHow", "lostFind", "lostNew", "noneThere", "restartNote", "restartDone", "oldNote", "ignore", "movedLeft", "keptNote", "keptShow", "keptOk", "keptLead", "errTitle", "errDesc", "errNone", "nearbyHelp", "timeline", "timeHelp", "themeLead", "retro", "replacedBy", "noHistory"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
   });
@@ -995,7 +1087,7 @@ describe("dashboard page", () => {
 
   it("every error Recall can show has an Italian text, and none is left over", async () => {
     const known = Object.keys(new Function(`return ${/errors: ({[\s\S]*?\n    })/.exec(PAGE)![1]}`)());
-    const src = (await Promise.all(["dashboard", "apps", "update"].map((n) => fs.readFile(path.join("src", `${n}.ts`), "utf8")))).join("\n");
+    const src = (await Promise.all(["web/dashboard", "computer/apps", "computer/update", "computer/relocate", "store/lock"].map((n) => fs.readFile(path.join("src", `${n}.ts`), "utf8")))).join("\n");
     for (const k of known) expect(src, k).toContain(JSON.stringify(k).slice(1, -1));
     expect(known).toContain("Write the full path of a folder.");
   });
@@ -1130,26 +1222,24 @@ describe("dashboard page", () => {
 describe("final review fixes", () => {
   const launch = { command: "node", args: ["/x/index.js"] };
   let server: Awaited<ReturnType<typeof startHttp>>;
-  let settingsFile: string;
   let post: (p: string, body: unknown) => Promise<Response>;
 
   beforeEach(async () => {
-    settingsFile = path.join(root, "..", `${path.basename(root)}-settings2.json`);
-    await saveSettings({ kb: root, lang: "en" }, settingsFile);
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [] });
+    await saveSettings({ kb: root, lang: "en" });
+    server = await startHttp(new FolderStore(root), async () => EN, 0, { token: "abc123", launch, apps: [] });
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     post = (p, body) => fetch(base + p, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-recall-token": "abc123" } });
   });
   afterEach(async () => {
     server.close();
-    await fs.rm(settingsFile, { force: true });
+    await fs.rm(settingsFile(), { force: true });
   });
 
   it("dismissing a broken link whose name has a colon or a comma keeps the ok list readable", async () => {
     await put("wiki/trip/trip.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n[[graphify]] [[Meeting notes: 2026]] [[Roma, viaggio]]\n");
-    const issues = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    const issues = (await lintIssues(open(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
     for (const i of issues) expect((await post("/api/dismiss", { path: "wiki/trip/trip.md", ok: i.ok })).status).toBe(200);
-    const left = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    const left = (await lintIssues(open(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
     expect(issues.length).toBe(2);
     expect(left).toEqual([]);
   });
@@ -1167,10 +1257,10 @@ describe("final review fixes", () => {
 
   it("two dismisses at once on one page keep both", async () => {
     await put("wiki/trip/trip.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n[[nowhere-a]] [[nowhere-b]]\n");
-    const issues = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    const issues = (await lintIssues(open(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
     const codes = await Promise.all(issues.map((i) => post("/api/dismiss", { path: "wiki/trip/trip.md", ok: i.ok }).then((r) => r.status)));
     expect(codes).toEqual([200, 200]);
-    const left = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    const left = (await lintIssues(open(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
     expect(left).toEqual([]);
   });
 
@@ -1179,7 +1269,7 @@ describe("final review fixes", () => {
     await put("wiki/trip/trip.md", `${fm}title: Viaggio a Roma\n---\n# Ignored heading\n`);
     await put("wiki/trip/trip-plan.md", `${fm}---\nIntro\n# Piano di **viaggio** con [[trip|Roma]] e [[cv]]\n`);
     await put("raw/2026-11-17-mempalace-export--cv-notes.md", "---\ntype: source\nstatus: ingested\n---\nno heading here\n");
-    const kb = new Kb(root);
+    const kb = open(root);
     const titles = Object.fromEntries((await overview(kb, EN)).nodes.map((n) => [n.id, n.title]));
     expect(titles["wiki/trip/trip.md"]).toBe("Viaggio a Roma");
     expect(titles["wiki/trip/trip-plan.md"]).toBe("Piano di viaggio con Roma e cv");
@@ -1191,7 +1281,7 @@ describe("final review fixes", () => {
     const fm = "---\ntype: topic\ntags: []\n---\n";
     await put("wiki/trip/trip.md", `${fm}# Viaggio\n- **2026-01-01**: Prendo il **treno** per [[trip-plan|il piano]] e **\`Roma\`**, vedi [[trip-plan]].\n- ~~**2025-12-01**: Volo~~ *(superseded on 2026-01-01)*\n${"parola ".repeat(80)}\n`);
     await put("wiki/trip/trip-plan.md", `${fm}# Piano del viaggio\n[[trip]]\n`);
-    const p = (await pageInfo(new Kb(root), "wiki/trip/trip.md"))!;
+    const p = (await pageInfo(open(root), "wiki/trip/trip.md"))!;
     expect(p.excerpt.startsWith("- 2026-01-01: Prendo il treno per il piano e Roma, vedi Piano del viaggio.")).toBe(true);
     expect(p.excerpt).not.toMatch(/[*~`[\]]|Volo|superseded/);
     expect(p.excerpt.endsWith("parola…")).toBe(true);
@@ -1201,7 +1291,7 @@ describe("final review fixes", () => {
 
   it("write keeps the ok field when the new text leaves it out", async () => {
     await put("wiki/trip/trip.md", '---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nok: ["orphan"]\n---\nold\n');
-    await write(new Kb(root), { path: "wiki/trip/trip.md", content: "---\ntype: topic\ntags: []\n---\nnew\n" }, EN);
+    await write(open(root), { path: "wiki/trip/trip.md", content: "---\ntype: topic\ntags: []\n---\nnew\n", version: versionOf(await get("wiki/trip/trip.md")) }, EN);
     expect(await get("wiki/trip/trip.md")).toContain('ok: ["orphan"]');
   });
 });

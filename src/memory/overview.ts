@@ -1,6 +1,6 @@
 // What the dashboard shows about the memory: the graph, the numbers, what changed and what needs care.
 // Plain data, read fresh from the files on every call
-import { Doc, isOpenBullet } from "./entries.js";
+import { Doc, isOpenBullet, parseEntry } from "./entries.js";
 import { Kb, Page } from "./kb.js";
 import { LABELS } from "./labels.js";
 import { TOP_FILES, topicOf } from "./layout.js";
@@ -87,9 +87,9 @@ export async function entries(kb: Kb, kind: EntryKind, opts: Options): Promise<E
   const found = kind === "decision" ? decisions(pages, opts) : openEntries(pages, kind, opts.lang);
   const groups = new Map<string, EntryGroup>();
   for (const { page, line } of found) {
-    const m = /^[-*]\s+\*\*(\d{4}-\d{2}-\d{2})\*\*:?\s*(.*)$/.exec(line);
+    const e = parseEntry(line);
     const g = groups.get(page.path) ?? { path: page.path, title: titleOf(page), items: [] };
-    g.items.unshift(m ? { date: m[1], text: plain(m[2]) } : { text: plain(line.replace(/^[-*]\s+/, "")) });
+    g.items.unshift(e ? { date: e.date, text: plain(e.text) } : { text: plain(line.replace(/^[-*]\s+/, "")) });
     groups.set(page.path, g);
   }
   return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.title.localeCompare(b.title));
@@ -100,8 +100,6 @@ export interface HistoryEntry {
   // Only for entries that no longer hold: how they ended, when, and what took their place
   how?: "done" | "decided" | "rejected" | "replaced"; end?: string; by?: string;
 }
-
-const DATED = /^\s*[-*] (~~)?\*\*(\d{4}-\d{2}-\d{2})\*\*[:,]?\s*(.*)$/;
 
 function realDay(d: string): boolean {
   const t = new Date(`${d}T00:00:00Z`);
@@ -120,20 +118,20 @@ export async function history(kb: Kb, opts: Options): Promise<HistoryEntry[]> {
     const doc = new Doc(p.text);
     const main = /(^|-)decisions$/.test(p.name) ? "decision" : p.path === "memory/ideas.md" ? "idea" : p.path === "memory/todo.md" ? "todo" : "fact";
     doc.lines.forEach((line, i) => {
-      const m = i >= doc.bodyStart && DATED.exec(line);
-      if (!m || !realDay(m[2])) return;
+      const m = i >= doc.bodyStart && parseEntry(line);
+      if (!m || !realDay(m.date)) return;
       const section = doc.sectionKindOf(i, opts.lang) ?? main;
-      const e: HistoryEntry = { path: p.path, topic: topicOf(p.path) ?? undefined, kind: section === "rejected" ? "idea" : section === "preference" ? "fact" : section, date: m[2], text: "" };
-      const cut = m[1] ? m[3].lastIndexOf("~~") : -1;
-      e.text = plain(cut < 0 ? m[3] : m[3].slice(0, cut));
+      const e: HistoryEntry = { path: p.path, topic: topicOf(p.path) ?? undefined, kind: section === "rejected" ? "idea" : section === "preference" ? "fact" : section, date: m.date, text: "" };
+      const cut = m.struck ? m.text.lastIndexOf("~~") : -1;
+      e.text = plain(cut < 0 ? m.text : m.text.slice(0, cut));
       if (section === "rejected") Object.assign(e, { how: "rejected", end: e.date });
-      if (m[1]) {
-        const note = /\*\((.*?)(\d{4}-\d{2}-\d{2})/.exec(cut < 0 ? "" : m[3].slice(cut));
+      if (m.struck) {
+        const note = /\*\((.*?)(\d{4}-\d{2}-\d{2})/.exec(cut < 0 ? "" : m.text.slice(cut));
         e.how = endedHow(note?.[1] ?? "");
         if (note && realDay(note[2])) e.end = note[2] < e.date ? e.date : note[2];
         // Recall writes the new entry right below the old one, on the day the old one ends
-        const next = DATED.exec(doc.lines[i + 1] ?? "");
-        if (e.how === "replaced" && next && next[2] === e.end) e.by = plain(next[3].replace(/~~.*$/, ""));
+        const next = parseEntry(doc.lines[i + 1] ?? "");
+        if (e.how === "replaced" && next && next.date === e.end) e.by = plain(next.text.replace(/~~.*$/, ""));
       }
       out.push(e);
     });
@@ -141,7 +139,11 @@ export async function history(kb: Kb, opts: Options): Promise<HistoryEntry[]> {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export async function overview(kb: Kb, opts: Options): Promise<Overview> {
+export function overview(kb: Kb, opts: Options): Promise<Overview> {
+  return kb.view((all) => overviewOf(all, opts));
+}
+
+async function overviewOf(kb: Kb, opts: Options): Promise<Overview> {
   const pages = await kb.pages();
   const graph = pages.filter(inGraph);
   const ids = new Set(graph.map((p) => p.path));

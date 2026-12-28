@@ -3,13 +3,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { App, Launch, Outcome, configure, installedApps, knownApps } from "./apps.js";
-import { LANG_NAMES } from "./manual.js";
-import { Lang } from "./labels.js";
-import { saveSettings, settingsFile } from "./settings.js";
+import { LANG_NAMES } from "../memory/manual.js";
+import { Lang } from "../memory/labels.js";
+import { adoptSettings, saveSettings, settingsFile } from "./settings.js";
 
 function scriptPath(): string | null {
   try {
-    return fileURLToPath(new URL("./index.js", import.meta.url));
+    return fileURLToPath(new URL("../index.js", import.meta.url));
   } catch {
     return null;
   }
@@ -36,22 +36,23 @@ export interface SetupOptions {
   remove?: boolean;
   dryRun?: boolean;
   apps?: App[];
-  settingsFile?: string;
 }
 
 export async function setup(o: SetupOptions): Promise<string> {
   const launch = selfLaunch();
   const all = o.apps ?? knownApps();
   const found = await installedApps(all);
-  const file = o.settingsFile ?? settingsFile();
   const lines: string[] = [];
   const say = (s: string) => lines.push(s);
 
   if (o.remove) say("Removing Recall from the AI apps on this computer.");
   else {
-    if (!o.dryRun) await saveSettings({ kb: o.kbFolder, lang: o.lang }, file);
+    if (!o.dryRun) {
+      await adoptSettings();
+      await saveSettings({ kb: o.kbFolder, lang: o.lang });
+    }
     say(`Memory folder: ${o.kbFolder} (pages in ${LANG_NAMES[o.lang]})`);
-    say(`${o.dryRun ? "Would be saved" : "Saved"} in ${file}: every app reads it from there.`);
+    say(`${o.dryRun ? "Would be saved" : "Saved"} in ${settingsFile()}: every app reads it from there.`);
   }
   say("");
 

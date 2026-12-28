@@ -55,10 +55,15 @@ jobs:
       - run: npm test
       - run: npm run build:exe
       # The dashboards check the new file says the release's version: a tag that does not match
-      # VERSION in src/server.ts would make every update fail as a damaged file
+      # VERSION in src/version.ts would make every update fail as a damaged file
       - name: Check that it starts and says the tag's version
         shell: bash
-        run: test "$(build/exe/${{ matrix.file }} --version)" = "${GITHUB_REF_NAME#v}"
+        run: |
+          # Called .new, as an update does, it also tries itself on a fake memory
+          cp "build/exe/${{ matrix.file }}" recall.new
+          chmod +x recall.new
+          test "$(./recall.new --version)" = "${GITHUB_REF_NAME#v}"
+          rm recall.new
       - name: Attach the executable
         shell: bash
         env:

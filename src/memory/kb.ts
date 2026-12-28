@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { FolderStorage, Storage } from "./storage.js";
+import { Draft, type Files, type Storage } from "./storage.js";
 
 export interface Page {
   name: string; // Basename without .md, the thing wikilinks point to
@@ -19,9 +20,13 @@ export const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export class ToolError extends Error {}
 
 // Local date, not UTC: a fact saved at 00:30 belongs to the user's today
-export function today(): string {
-  const d = new Date();
+export function today(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Changes whenever the text does: an app sends it back to prove it read the current page
+export function versionOf(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 8);
 }
 
 export function parseFrontmatter(text: string): {
@@ -84,29 +89,51 @@ export function extractLinks(text: string): string[] {
 }
 
 export class Kb {
-  readonly storage: Storage;
+  // now: whose today it is. On this computer the clock, later the person's own time zone
+  constructor(private storage: Storage, readonly now: () => Date = () => new Date(), private open?: Files) {}
 
-  // A folder path is the common case; anything else (a cloud drive, a test double) passes a Storage
-  constructor(storage: Storage | string) {
-    this.storage = typeof storage === "string" ? new FolderStorage(storage) : storage;
+  today(): string {
+    return today(this.now());
   }
 
+  // Several reads that must agree with each other. Inside another view or save it is already so
+  view<T>(fn: (kb: Kb) => Promise<T>): Promise<T> {
+    return this.open ? fn(this) : this.storage.view((files) => fn(new Kb(this.storage, this.now, files)));
+  }
+
+  // One operation: read, decide and write in here, and all of it is saved or none
+  save<T>(fn: (kb: Kb) => Promise<T>): Promise<T> {
+    return this.open instanceof Draft ? fn(this) : this.storage.save((draft) => fn(new Kb(this.storage, this.now, draft)));
+  }
+
+  private read<T>(fn: (files: Files) => Promise<T>): Promise<T> {
+    return this.open ? fn(this.open) : this.storage.view(fn);
+  }
+
+  private get draft(): Draft {
+    if (this.open instanceof Draft) return this.open;
+    throw new Error("Changes are only possible inside save");
+  }
+
+  // Only inside view or save
   get label(): string {
-    return this.storage.label;
+    return this.open?.label ?? "";
   }
 
   // Scanning on every call is fine for a few thousand files and means we never serve stale data
-  async pages(): Promise<Page[]> {
-    const files = (await this.storage.list()).filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith("attachments/"));
-    return Promise.all(files.map((f) => this.load(f)));
+  pages(): Promise<Page[]> {
+    return this.view(async (kb) => {
+      const files = (await kb.files()).filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith("attachments/"));
+      return Promise.all(files.map((f) => kb.load(f)));
+    });
   }
 
-  async files(): Promise<string[]> {
-    return this.storage.list();
+  files(): Promise<string[]> {
+    return this.read((f) => f.list());
   }
 
   async load(rel: string): Promise<Page> {
-    const text = await this.storage.read(rel);
+    const text = await this.read((f) => f.read(rel));
     const fm = parseFrontmatter(text);
     return {
       name: path.posix.basename(rel, ".md"),
@@ -121,7 +148,12 @@ export class Kb {
   }
 
   exists(rel: string): Promise<boolean> {
-    return this.storage.exists(rel);
+    return this.read((f) => f.exists(rel));
+  }
+
+  // Always true where there is no computer to look at
+  hasFolder(abs: string): Promise<boolean> {
+    return this.read(async (f) => (await f.hasFolder?.(abs)) ?? true);
   }
 
   // Accepts a page name ("decisions"), a wikilink ("[[decisions]]") or a path ("memory/decisions.md")
@@ -144,16 +176,20 @@ export class Kb {
   }
 
   writeAtomic(rel: string, content: string): Promise<void> {
-    return this.storage.write(rel, content);
+    return this.draft.write(rel, content);
+  }
+
+  move(from: string, to: string): Promise<void> {
+    return this.draft.move(from, to);
+  }
+
+  remove(rel: string): Promise<void> {
+    return this.draft.remove(rel);
   }
 
   async appendLog(agent: string, kind: string, description: string): Promise<void> {
-    const line = `- ${today()} [${agent}] ${kind}: ${description.replace(/\s*\n\s*/g, " ")}\n`;
-    let prefix = "";
-    if (await this.storage.exists("log.md")) {
-      const current = await this.storage.read("log.md");
-      if (current.length && !current.endsWith("\n")) prefix = "\n";
-    }
-    await this.storage.append("log.md", prefix + line);
+    const line = `- ${this.today()} [${agent}] ${kind}: ${description.replace(/\s*\n\s*/g, " ")}\n`;
+    const current = (await this.exists("log.md")) ? await this.draft.read("log.md") : "";
+    await this.writeAtomic("log.md", current + (current && !current.endsWith("\n") ? "\n" : "") + line);
   }
 }

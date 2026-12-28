@@ -1,6 +1,6 @@
 // The memory protocol: typed entries (remember), the journal (checkpoint) and recall by date (timeline)
-import { Doc, entryDate, isOpenBullet, norm } from "./entries.js";
-import { KEBAB, Kb, Page, ToolError, serialize, setFrontmatterField, today } from "./kb.js";
+import { Doc, entryDate, formatEntry, isOpenBullet, norm } from "./entries.js";
+import { KEBAB, Kb, Page, ToolError, serialize, setFrontmatterField } from "./kb.js";
 import { Kind, LABELS, Lang, SectionKind, sectionNames } from "./labels.js";
 import { addToIndex } from "./catalog.js";
 import { topicOf, topicPath } from "./layout.js";
@@ -51,16 +51,16 @@ interface Target {
   create?: () => string;
 }
 
-function memoryPage(rel: string): () => string {
+function memoryPage(rel: string, day: string): () => string {
   const name = rel.slice("memory/".length, -3);
-  return () => serialize({ type: "memory", tags: [name], sources: [], created: today(), updated: today() }, `# ${title(name)}\n`);
+  return () => serialize({ type: "memory", tags: [name], sources: [], created: day, updated: day }, `# ${title(name)}\n`);
 }
 
 function isDecisionsPage(rel: string): boolean {
   return rel === DEDICATED.decision || rel.endsWith("-decisions.md");
 }
 
-function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, section: string | undefined, lang: Lang): Target {
+function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, section: string | undefined, lang: Lang, day: string): Target {
   const custom = section ? { names: [section.replace(/^#+\s*/, "").trim()], title: section.replace(/^#+\s*/, "").trim() } : null;
   const kindSection = (k: SectionKind) => ({ names: sectionNames(k, lang), title: LABELS[lang].sections[k] });
   const has = (rel: string) => pages.some((p) => p.path === rel);
@@ -68,7 +68,7 @@ function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, sec
   // No topic: the user's general memory, one page per kind
   if (!topic) {
     const rel = kind === "rejected" ? DEDICATED.decision! : DEDICATED[kind]!;
-    const create = has(rel) ? undefined : memoryPage(rel);
+    const create = has(rel) ? undefined : memoryPage(rel, day);
     if (kind === "rejected") return { rel, section: kindSection("rejected"), create };
     return { rel, section: custom, top: !custom && kind === "decision", create };
   }
@@ -87,7 +87,7 @@ function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, sec
   return {
     rel: topicPath(topic),
     section: sec,
-    create: () => serialize({ type: "topic", tags: [topic], sources: [], created: today(), updated: today() }, `# ${title(topic)}\n`),
+    create: () => serialize({ type: "topic", tags: [topic], sources: [], created: day, updated: day }, `# ${title(topic)}\n`),
   };
 }
 
@@ -103,7 +103,11 @@ export interface RememberArgs {
   agent?: string;
 }
 
-export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promise<string> {
+export function remember(kb: Kb, args: RememberArgs, opts: Options): Promise<string> {
+  return kb.save((draft) => rememberIn(draft, args, opts));
+}
+
+async function rememberIn(kb: Kb, args: RememberArgs, opts: Options): Promise<string> {
   const { kind } = args;
   if (NEEDS_CONFIRMATION.includes(kind) && !args.confirmed_by_user) {
     throw new ToolError(
@@ -117,8 +121,9 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
   if (!text) throw new ToolError("The text is empty.");
   checkSecrets(text);
 
+  const day = kb.today();
   const pages = await kb.pages();
-  const target = resolveTarget(pages, kind, topic, args.section, opts.lang);
+  const target = resolveTarget(pages, kind, topic, args.section, opts.lang, day);
   const docs = new Map<string, Doc>();
   const created = new Set<string>();
   const load = (rel: string): Doc => {
@@ -133,7 +138,7 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     return docs.get(rel)!;
   };
 
-  const entry = `- **${today()}**: ${text}`;
+  const entry = formatEntry(day, text);
   const L = LABELS[opts.lang];
   const notes: string[] = [];
   let placed = false;
@@ -158,8 +163,8 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     const oldKind = old.rel === DEDICATED.idea ? "idea" : (oldDoc.sectionKindOf(old.i, opts.lang) ?? (isDecisionsPage(old.rel) ? "decision" : null));
     const note =
       kind === "decision" && oldKind === "idea" ? L.becameDecision : kind === "rejected" ? L.rejectedOn : L.superseded;
-    const oldText = oldDoc.strike(old.i, `${note} ${today()}`);
-    notes.push(`Struck the old entry (${note} ${today()}): ${oldText}`);
+    const oldText = oldDoc.strike(old.i, `${note} ${day}`);
+    notes.push(`Struck the old entry (${note} ${day}): ${oldText}`);
 
     // Same page and same section: keep the new entry right under the old one, so the history reads in order
     const sameSection =
@@ -187,9 +192,7 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     } else doc.insert(entry, target.section);
   }
 
-  // shortcut: two apps saving into the same page in the same instant can lose one entry (read, change, write
-  // without a lock). Add a lock file if that ever shows up in practice
-  for (const [rel, doc] of docs) await kb.writeAtomic(rel, setFrontmatterField(doc.toString(), "updated", today()));
+  for (const [rel, doc] of docs) await kb.writeAtomic(rel, setFrontmatterField(doc.toString(), "updated", day));
   const name = target.rel.split("/").pop()!.slice(0, -3);
   await kb.appendLog(args.agent ?? "ai", "memory", `${kind}: ${short(text)} -> [[${name}]]`);
 
@@ -211,17 +214,21 @@ export interface CheckpointArgs {
   agent?: string;
 }
 
-export async function checkpoint(kb: Kb, args: CheckpointArgs, opts: Options): Promise<string> {
+export function checkpoint(kb: Kb, args: CheckpointArgs, opts: Options): Promise<string> {
+  return kb.save((draft) => checkpointIn(draft, args, opts));
+}
+
+async function checkpointIn(kb: Kb, args: CheckpointArgs, opts: Options): Promise<string> {
   const summary = args.summary.trim();
   if (!summary) throw new ToolError("The summary is empty.");
   const L = LABELS[opts.lang];
   const all = [summary, ...(args.decided ?? []), ...(args.open ?? [])].join("\n");
   checkSecrets(all);
 
-  const day = today();
+  const day = kb.today();
   const rel = `journal/${day}.md`;
   const existing = (await kb.exists(rel)) ? (await kb.load(rel)).text : `---\ntype: journal\ndate: ${day}\n---\n\n# ${day}\n`;
-  const d = new Date();
+  const d = kb.now();
   const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const block = [`## ${time} (${args.agent ?? "ai"})`, "", summary];
   if (args.decided?.length) block.push("", `### ${L.decided}`, ...args.decided.map((x) => `- ${oneLine(x)}`));
@@ -273,7 +280,7 @@ export async function checkpoint(kb: Kb, args: CheckpointArgs, opts: Options): P
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function timeline(kb: Kb, from: string, to?: string, topic?: string): Promise<string> {
-  const end = to ?? today();
+  const end = to ?? kb.today();
   if (!ISO.test(from) || !ISO.test(end)) throw new ToolError("Dates must be YYYY-MM-DD.");
   if (from > end) throw new ToolError(`"from" (${from}) is after "to" (${end}).`);
   const inRange = (d: string) => d >= from && d <= end;

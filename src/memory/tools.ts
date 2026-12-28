@@ -1,6 +1,5 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
-import { Kb, KEBAB, Page, ToolError, extractLinks, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
+import { Kb, KEBAB, Page, ToolError, extractLinks, parseFrontmatter, setFrontmatterField, versionOf } from "./kb.js";
 import { secretMatches } from "./secrets.js";
 import { Options, isKnowledge, openEntries } from "./memory.js";
 import { FIRST_CONVERSATION, LANG_NAMES, MANUAL } from "./manual.js";
@@ -34,7 +33,11 @@ function wrapUntrusted(p: Page): string {
 
 // ---------- orient ----------
 
-export async function orient(kb: Kb, opts: Options): Promise<string> {
+export function orient(kb: Kb, opts: Options): Promise<string> {
+  return kb.view((all) => orientIn(all, opts));
+}
+
+async function orientIn(kb: Kb, opts: Options): Promise<string> {
   const pages = await kb.pages();
   // AGENTS.md is for AIs without Recall: the manual says the same, and the user's own rules live in memory/
   const out: string[] = [`# Knowledge base at ${kb.label}`, `Pages are written in ${LANG_NAMES[opts.lang]}.`, MANUAL];
@@ -58,7 +61,7 @@ export async function orient(kb: Kb, opts: Options): Promise<string> {
   }
 
   // The last three days of the journal tell the model where things were left; older days would read as current
-  const since = Date.now() - 14 * 864e5;
+  const since = kb.now().getTime() - 14 * 864e5;
   const journal = pages.filter((p) => p.path.startsWith("journal/") && Date.parse(p.name) >= since).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 3);
   if (journal.length) {
     out.push(`## Recent journal\n${journal.map((p) => `### ${p.name}\n${p.body.trim().replace(/^#\s.*\n?/, "").trim()}`).join("\n\n")}`);
@@ -142,7 +145,7 @@ export async function read(kb: Kb, refs: string[]): Promise<string> {
       continue;
     }
     const p = found[0];
-    const parts = [`=== ${p.path} ([[${p.name}]]) ===`, isRaw(p) ? wrapUntrusted(p) : p.text.trimEnd()];
+    const parts = [`=== ${p.path} ([[${p.name}]])${isRaw(p) ? "" : ` version ${versionOf(p.text)}`} ===`, isRaw(p) ? wrapUntrusted(p) : p.text.trimEnd()];
     const back = kb.backlinks(p.name, pages);
     parts.push(`Linked from: ${back.length ? linkList(back) : "nothing (orphan page)"}`);
     const broken = [...new Set(p.links.filter((l) => !names.has(l)))];
@@ -184,11 +187,16 @@ function checkWritablePath(rel: string): string {
 export interface WriteArgs {
   path: string;
   content: string;
+  version?: string;
   summary?: string;
   agent?: string;
 }
 
-export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en" }): Promise<string> {
+export function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en" }): Promise<string> {
+  return kb.save((draft) => writeIn(draft, args, opts));
+}
+
+async function writeIn(kb: Kb, args: WriteArgs, opts: Options): Promise<string> {
   const rel = checkWritablePath(args.path);
   const name = path.posix.basename(rel, ".md");
   const isPage = rel !== "index.md";
@@ -216,7 +224,7 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
 
     const fm = parseFrontmatter(content);
     if (!fm.hasFrontmatter) {
-      throw new ToolError(`The page needs a frontmatter block at the top:\n---\ntype: topic\ntags: []\nsources: []\ncreated: ${today()}\nupdated: ${today()}\n---`);
+      throw new ToolError(`The page needs a frontmatter block at the top:\n---\ntype: topic\ntags: []\nsources: []\ncreated: ${kb.today()}\nupdated: ${kb.today()}\n---`);
     }
     if (fm.error) throw new ToolError(`The frontmatter is not valid YAML: ${fm.error}`);
     const missing = ["type", "tags"].filter((k) => fm.data[k] === undefined);
@@ -227,13 +235,20 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
     type = fm.data.type;
     description = fm.data.description;
 
-    const created = (existing?.data.created as string | undefined) ?? today();
+    const created = (existing?.data.created as string | undefined) ?? kb.today();
     content = setFrontmatterField(content, "created", String(created), true);
-    content = setFrontmatterField(content, "updated", today());
+    content = setFrontmatterField(content, "updated", kb.today());
     content = setFrontmatterField(content, "sources", "[]", true);
     // Problems the user dismissed stay dismissed when an AI rewrites the page without the field
     if (Array.isArray(existing?.data.ok) && fm.data.ok === undefined) content = setFrontmatterField(content, "ok", JSON.stringify(existing.data.ok.map(String)));
   }
+
+  if (existing && args.version !== versionOf(existing.text)) {
+    throw new ToolError(
+      `Not saved: ${rel} changed since you read it, or you did not send its version. This is the page now (version ${versionOf(existing.text)}), apply your change to it:\n\n${existing.text}`,
+    );
+  }
+  if (!existing && args.version) throw new ToolError(`Not saved: ${rel} does not exist any more. Ask the user, then send it without a version to create it again.`);
 
   if (!content.endsWith("\n")) content += "\n";
   await kb.writeAtomic(rel, content);
@@ -245,7 +260,7 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
   // Report what the model should look at next
   const after = await kb.pages();
   const names = new Set(after.map((p) => p.name.toLowerCase()));
-  const notes = [`${existing ? "Updated" : "Created"} ${rel}.${indexed ? " Added to index.md." : ""}`];
+  const notes = [`${existing ? "Updated" : "Created"} ${rel} (version ${versionOf(content)}).${indexed ? " Added to index.md." : ""}`];
   const broken = [...new Set(extractLinks(content).filter((l) => !names.has(l)))];
   if (broken.length) notes.push(`Broken links (no such page): ${broken.map((l) => `[[${l}]]`).join(", ")}`);
   if (isPage) {
@@ -267,7 +282,12 @@ function oks(p: Page): string[] {
   return Array.isArray(p.data.ok) ? p.data.ok.map(String) : [];
 }
 
-export async function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<{ pages: number; issues: Issue[] }> {
+type Found = { pages: number; issues: Issue[] };
+export function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<Found> {
+  return kb.view((all) => lintIn(all, opts, staleDays, ideaDays));
+}
+
+async function lintIn(kb: Kb, opts: Options, staleDays: number, ideaDays: number): Promise<Found> {
   const pages = await kb.pages();
   const names = new Set(pages.map((p) => p.name.toLowerCase()));
   const index = pages.find((p) => p.path === "index.md");
@@ -306,8 +326,9 @@ export async function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDay
   }
   for (const [n, paths] of byName) if (paths.length > 1) add("duplicate", paths[0], `${n}: ${paths.join(", ")}`);
 
-  const cutoff = Date.now() - staleDays * 86400000;
+  const cutoff = kb.now().getTime() - staleDays * 86400000;
   for (const p of pages.filter(isKnowledge)) {
+    if (p.text.includes("\ufffd")) add("frontmatter", p.path, `${p.path}: not a UTF-8 file, Recall does not change it`);
     if (!p.hasFrontmatter) add("frontmatter", p.path, `${p.path}: no frontmatter`);
     else if (p.frontmatterError) add("frontmatter", p.path, `${p.path}: ${p.frontmatterError}`);
     else {
@@ -323,7 +344,7 @@ export async function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDay
     if (!Number.isNaN(updated) && updated < cutoff) add("stale", p.path, `${p.path} (updated ${p.data.updated})`, "stale");
 
     const repo = p.data.repo_path;
-    if (p.data.type === "project" && typeof repo === "string" && repo.trim() && !(await fs.access(repo).then(() => true, () => false))) {
+    if (p.data.type === "project" && typeof repo === "string" && repo.trim() && !(await kb.hasFolder(repo))) {
       add("repo-missing", p.path, `${p.path}: ${repo}`);
     }
   }
@@ -337,7 +358,7 @@ export async function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDay
 
   for (const p of pages.filter((p) => isRaw(p) && p.data.status === "to-ingest")) add("to-ingest", p.path, p.path);
 
-  const ideaCutoff = new Date(Date.now() - ideaDays * 86400000).toISOString().slice(0, 10);
+  const ideaCutoff = new Date(kb.now().getTime() - ideaDays * 86400000).toISOString().slice(0, 10);
   for (const { page, line } of openEntries(pages, "idea", opts.lang)) {
     const d = entryDate(line);
     if (d && d < ideaCutoff) add("old-idea", page.path, `${page.path}: ${line.replace(/^[-*]\s+/, "")}`);

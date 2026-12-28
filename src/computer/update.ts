@@ -7,7 +7,7 @@ import { createWriteStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { VERSION } from "./server.js";
+import { VERSION } from "../version.js";
 
 export const RELEASES_API = "https://api.github.com/repos/jreloaded/recall/releases/latest";
 const MAX_BYTES = 300 * 1024 * 1024;
