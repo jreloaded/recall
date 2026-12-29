@@ -1,5 +1,5 @@
 // The memory as a folder on this computer
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { ToolError } from "../memory/kb.js";
 import { Draft, type Files, type Storage } from "../memory/storage.js";
@@ -76,6 +76,8 @@ export class FolderStore implements Storage {
       // Not there: maybe it is being moved right now, and the lock tells
       const root = await this.where(false).catch(() => withLock(() => this.where(true)));
       const note = noteFile(root);
+      // Moved a moment ago: through a link, the name of its note cannot be worked out any more
+      if (!existsSync(root)) continue;
       const before = await lastSave(note);
       if (before.open) {
         // Being saved now, or left halfway: the lock tells which one

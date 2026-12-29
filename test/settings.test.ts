@@ -258,6 +258,27 @@ describe("moving the memory", () => {
     expect((await call("orient")).error).toBe(false);
   });
 
+  it("a read that starts as the folder leaves finds the new one, also through a link", async () => {
+    const link = path.join(user.home, "link");
+    await fs.symlink(user.home, link, "junction");
+    const linked = path.join(link, path.basename(from));
+    expect(await fs.realpath(linked)).toBe(await fs.realpath(from));
+    await saveSettings({ kb: linked });
+    const pages = (await new Kb(new FolderStore(from)).pages()).length;
+    // The move happens right after the read has seen the folder
+    const real = fs.stat;
+    const stat = vi.spyOn(fs, "stat").mockImplementationOnce((async (p: string) => {
+      const seen = await real(p);
+      await moveMemory(linked, to);
+      return seen;
+    }) as never);
+    try {
+      expect(await new Kb(new FolderStore(activeFolder())).view(async (kb) => (await kb.pages()).length)).toBe(pages);
+    } finally {
+      stat.mockRestore();
+    }
+  });
+
   it("a page changed during the copy is not lost", async () => {
     const index = path.join("index.md");
     const step = async (s: string) => {
