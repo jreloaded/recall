@@ -47,8 +47,8 @@ run(process.execPath, ["--experimental-sea-config", config]);
 // before the change and get a local one after, or the system refuses to start it
 copyFileSync(process.execPath, exe);
 if (mac) run("codesign", ["--remove-signature", exe]);
-// The icon goes in before the blob: Windows rewrites the file to add it
-if (win) run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "scripts", "set-icon.ps1"), exe, path.join(root, "assets", "recall.ico")]);
+// Icon and manifest go in before the blob: Windows rewrites the file to add them
+if (win) run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "scripts", "windows-exe.ps1"), exe, path.join(root, "assets", "recall.ico")]);
 const postject = path.join(root, "node_modules", "postject", "dist", "cli.js");
 const inject = [postject, exe, "NODE_SEA_BLOB", path.join(out, "sea-prep.blob"), "--sentinel-fuse", "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2"];
 if (mac) inject.push("--macho-segment-name", "NODE_SEA");

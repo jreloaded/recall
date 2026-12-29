@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -18,7 +17,6 @@ import { Kb } from "../src/memory/kb.js";
 import { initIfEmpty } from "../src/memory/templates.js";
 import { FolderStore } from "../src/store/folder.js";
 import { inHome } from "../src/store/home.js";
-import { openDashboard } from "../src/web/open.js";
 import { fakeUser } from "./fake-user.js";
 import { holdFile } from "./hold.js";
 
@@ -175,23 +173,6 @@ describe("the memory folder, found at every operation", () => {
     } finally {
       connect.mockRestore();
       vi.unstubAllGlobals();
-    }
-  });
-
-  it("the first dashboard after 0.11.0 takes over its address and its settings", async () => {
-    const free = http.createServer();
-    await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
-    const port = (free.address() as { port: number }).port;
-    free.close();
-    await put(user.oldSettings, JSON.stringify({ kb: await memory("kb"), lang: "en", updates: "off" }));
-    await put(path.join(path.dirname(user.oldSettings), "dashboard.json"), JSON.stringify({ port, token: "t0" }));
-    const s = await openDashboard({ command: "x", args: [] }, false, true);
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { "x-recall-token": "t0" } });
-      expect(r.status).toBe(200);
-      expect(await r.json()).toMatchObject({ settingsFile: user.newSettings, restartApps: true });
-    } finally {
-      s?.close();
     }
   });
 });

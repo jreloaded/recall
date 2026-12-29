@@ -109,9 +109,11 @@ export function versionOf(exe: string): Promise<string | null> {
 // A new name every time: an older .old can still be in use by an AI app on Windows
 export const oldName = (target: string) => `${target}.${Date.now()}-${randomBytes(3).toString("hex")}.old`;
 
+// The version of before, kept until the dashboard of the new one answers
+export const previous = (target: string) => `${target}.previous`;
+
 // Puts file in place of target. A running exe cannot be overwritten on Windows, but it can be renamed
-export async function swapIn(file: string, target: string): Promise<void> {
-  const old = oldName(target);
+export async function swapIn(file: string, target: string, old = oldName(target)): Promise<void> {
   const had = await fs.rename(target, old).then(() => true, () => false);
   try {
     await fs.rename(file, target);
@@ -129,6 +131,20 @@ export async function cleanOld(dir: string): Promise<void> {
   await Promise.all(names.filter((n) => n.endsWith(".old")).map((n) => fs.rm(path.join(dir, n), { force: true }).catch(() => undefined)));
 }
 
+// The new version works: the one of before is only in the way now
+export async function settle(target: string): Promise<void> {
+  await fs.rename(previous(target), oldName(target)).catch(() => undefined);
+  await cleanOld(path.dirname(target));
+}
+
+// The new version does not start: back to the one of before. False when there is none
+export async function goBack(target: string): Promise<boolean> {
+  if (!(await fs.stat(previous(target)).catch(() => null))) return false;
+  await swapIn(previous(target), target);
+  await cleanOld(path.dirname(target));
+  return true;
+}
+
 export interface UpdateState {
   current: string;
   // Newest version found, only when it is newer than this one
@@ -140,6 +156,8 @@ export interface UpdateState {
   // Last install failure only: a failed automatic check stays quiet
   error: { code: "broken" | "failed"; message: string } | null;
   updatedFrom: string | null;
+  // The version that did not start, when this one had to come back
+  undone: string | null;
   // "Later" was pressed: Recall does not restart by itself when the page closes
   postponed: boolean;
 }
@@ -155,6 +173,9 @@ export interface UpdaterOptions {
   idle: () => Promise<void>;
   run?: (exe: string) => Promise<string | null>;
   updatedFrom?: string | null;
+  undone?: string | null;
+  // A version not to try again without being asked
+  failed?: string;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -165,11 +186,13 @@ export class Updater {
   private found: Release | null = null;
   private step: UpdateState["step"] = "idle";
   private error: UpdateState["error"] = null;
-  private failed: string | null = null;
+  private failed: string | null;
   private lastSeen = 0;
   private postponed = false;
 
-  constructor(private o: UpdaterOptions) {}
+  constructor(private o: UpdaterOptions) {
+    this.failed = o.failed ?? null;
+  }
 
   state(): UpdateState {
     return {
@@ -180,6 +203,7 @@ export class Updater {
       step: this.step,
       error: this.error,
       updatedFrom: this.o.updatedFrom ?? null,
+      undone: this.o.undone ?? null,
       postponed: this.postponed,
     };
   }
@@ -219,8 +243,8 @@ export class Updater {
       this.step = "verifying";
       if (process.platform !== "win32") await fs.chmod(fresh, 0o755);
       if ((await (this.o.run ?? versionOf)(fresh)) !== r.version) throw new UpdateError("broken", "The new version does not start.");
-      await swapIn(fresh, target);
-      await cleanOld(path.dirname(target));
+      await settle(target);
+      await swapIn(fresh, target, previous(target));
     } catch (e) {
       await fs.rm(fresh, { force: true }).catch(() => undefined);
       this.failed = r.version;

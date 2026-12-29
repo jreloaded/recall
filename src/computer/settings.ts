@@ -24,6 +24,8 @@ export interface Settings {
   oldKb?: string;
   // Set by the first start after 0.11.0: apps still open run that version, which ignores the lock
   restartApps?: boolean;
+  // A version that did not start and was undone: automatic updates leave it alone
+  failedUpdate?: string;
 }
 
 // null takes a key away
@@ -89,6 +91,7 @@ export async function loadSettings(): Promise<Settings> {
   if (THEMES.includes(j.theme as Theme)) s.theme = j.theme as Theme;
   if (j.restartApps === true) s.restartApps = true;
   if (typeof j.oldKb === "string" && j.oldKb) s.oldKb = j.oldKb;
+  if (typeof j.failedUpdate === "string") s.failedUpdate = j.failedUpdate;
   return s;
 }
 

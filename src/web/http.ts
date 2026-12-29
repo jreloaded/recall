@@ -34,14 +34,16 @@ function reply(res: http.ServerResponse, status: number, message: string) {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
 }
 
-export function startHttp(storage: Storage, opts: () => Promise<Options>, port: number, dashboard?: Omit<Dashboard, "mcpUrl">): Promise<http.Server> {
+// With a dashboard it serves its page, without one it serves the memory on /mcp
+export function startHttp(storage: Storage, opts: () => Promise<Options>, port: number, dashboard?: Dashboard): Promise<http.Server> {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${HOST}`);
     // The real port, also when the caller asked for any free one (0)
     const bound = (server.address() as AddressInfo).port;
     if (!allowed(req.headers, bound)) return reply(res, 403, "Recall only answers requests from this computer.");
     try {
-      if (dashboard && (await handleDashboard(req, res, url, { ...dashboard, mcpUrl: `http://${HOST}:${bound}/mcp` }))) return;
+      // No /mcp here: the dashboard ends by itself, and an app connected to it could not start it again
+      if (dashboard) return (await handleDashboard(req, res, url, dashboard)) || reply(res, 404, "Not found.");
     } catch (e) {
       await logError("dashboard", e);
       if (!res.headersSent) reply(res, 500, (e as Error).message);

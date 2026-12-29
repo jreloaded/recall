@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { promises as fs } from "node:fs";
+import { promises as fs, fstatSync } from "node:fs";
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
 import { FolderStore } from "./store/folder.js";
-import { openDashboard } from "./web/open.js";
+import { openRecall } from "./web/open.js";
+import { serveDashboard } from "./web/serve.js";
 import { trial } from "./web/trial.js";
 import { LANGS } from "./memory/labels.js";
 import { Kb } from "./memory/kb.js";
@@ -25,6 +26,7 @@ const usage = () => `Usage:
                                                Started by a person (double-click), it opens the dashboard
   recall serve                                 always serve over stdio
   recall dashboard [--no-browser]              open the dashboard in the browser (or just print its address)
+  recall dashboard --foreground                run the dashboard in this process, with no page
   recall --http [--port <n>]                   serve it on http://${HOST}:<port>/mcp instead
   recall setup [--kb <folder>] [--lang ${LANGS.join("|")}] [--dry-run]   choose the memory folder and connect the AI apps
   recall setup --remove                        disconnect the apps again (the memory stays)
@@ -39,6 +41,16 @@ function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   const v = i !== -1 ? process.argv[i + 1] : undefined;
   return v && v.trim() && !v.startsWith("--") && !v.startsWith("${") ? v : undefined;
+}
+
+// A person started Recall, not an app: an app always talks through a pipe, a person has a terminal or,
+// with a double-click, nothing at all
+function byPerson(): boolean {
+  try {
+    return fstatSync(0).isCharacterDevice();
+  } catch {
+    return true;
+  }
 }
 
 async function main() {
@@ -72,15 +84,22 @@ async function main() {
     return;
   }
 
-  // A person started Recall, not an app: there is a terminal on both ends instead of pipes
-  const byPerson = command === undefined && process.stdin.isTTY && process.stdout.isTTY;
-  if (command === "dashboard" || byPerson) {
-    // A newer Recall is already installed: open that one, in this same window
+  if (command === "dashboard" && process.argv.includes("--foreground")) {
+    await serveDashboard({ launch: isSea() ? { command: installedExe(), args: [] } : selfLaunch(), target: isSea() ? installedExe() : null, exit: () => process.exit() });
+    return;
+  }
+  if (command === "dashboard" || (command === undefined && byPerson())) {
+    // A newer Recall is already installed: open that one
     if (isSea() && (await installedIsNewer())) return runAndWait(installedExe(), process.argv.slice(2));
-    const launch = isSea() ? { command: await selfInstall(), args: [] } : selfLaunch();
-    // Not awaited: Recall works the same without its entry among the apps
-    if (isSea()) void addLauncher(launch.command).catch((e) => console.error(`Recall is not among your apps: ${(e as Error).message}`));
-    await openDashboard(launch, !process.argv.includes("--no-browser"), process.argv.includes("--resume"));
+    const install = async () => {
+      if (!isSea()) return { launch: selfLaunch(), target: null };
+      const target = await selfInstall();
+      return { launch: { command: target, args: [] }, target };
+    };
+    const opened = await openRecall({ install, browser: !process.argv.includes("--no-browser"), resume: process.argv.includes("--resume") });
+    if (!opened) process.exitCode = 1;
+    // Recall works the same without its entry among the apps
+    if (isSea()) await addLauncher(installedExe()).catch((e) => console.error(`Recall is not among your apps: ${(e as Error).message}`));
     return;
   }
 
@@ -103,7 +122,9 @@ async function main() {
 
   if (process.argv.includes("--http")) {
     const port = Number(arg("port") ?? (await loadSettings()).port ?? DEFAULT_PORT);
-    await startHttp(store, opts, port);
+    await startHttp(store, opts, port).catch((e) => {
+      throw e.code === "EADDRINUSE" ? new Error(`Port ${port} is taken, maybe by the dashboard. Choose another one with --port.`) : e;
+    });
     console.error(`Recall ${VERSION} serving on http://${HOST}:${port}/mcp`);
     return;
   }

@@ -159,7 +159,11 @@ ${RETRO}  }
   @keyframes upd-up { from { opacity:0; transform:translateY(8px); } }
   @keyframes upd-in { from { opacity:0; } }
   @keyframes upd-spin { to { transform:rotate(360deg); } }
-  #downbar { background:var(--bad); color:var(--bg); position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:31; max-width:calc(100% - 32px); padding:8px 16px; border-radius:8px; box-shadow:var(--shadow); font-size:14px; }
+  #closed { width:100%; height:100%; max-width:none; max-height:none; padding:24px; border:0; background:var(--bg); color:var(--ink); outline:none; }
+  #closed[open] { display:grid; align-content:center; justify-items:center; text-align:center; }
+  #closed .logo { width:56px; height:56px; }
+  #closed h2 { margin:20px 0 8px; padding:0; border:0; font-size:22px; font-weight:650; }
+  #closed p { margin:0; max-width:46ch; color:var(--soft); text-wrap:pretty; }
   .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
   .col.left { border-right:1px solid var(--line); }
@@ -168,6 +172,10 @@ ${RETRO}  }
   #left { flex:1; min-height:0; overflow:auto; padding:16px 14px; }
   .foot { display:flex; align-items:center; gap:10px; flex:none; margin:6px; padding:9px 8px; font:inherit; font-size:14px; text-align:left; color:var(--ink); background:none; border:0; border-radius:6px; cursor:pointer; }
   .foot:hover { background:var(--hover); }
+  .foot + .foot { margin-top:-4px; }
+  .foot.quit:has(span:empty) { display:none; }
+  aside .foot { order:2; margin:8px 0 0; padding:9px 10px; }
+  .back.hidden ~ .foot { margin-top:auto; }
   .col h2 { font-size:12.5px; font-weight:600; color:var(--soft); margin:18px 0 6px; padding:0; border:0; }
   .col h2:first-child { margin-top:0; }
   .num { display:flex; justify-content:space-between; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); }
@@ -333,7 +341,7 @@ ${RETRO}  }
     .stage:has(#time:not(.hidden)) { height:82vh; }
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
-    .foot { display:none; }
+    .col .foot { display:none; }
     #dash > header .gear { display:flex; }
     .top { flex-direction:column; gap:2px; right:150px; }
     .caption { flex:none; }
@@ -378,6 +386,7 @@ ${RETRO}  }
     <div class="col left">
       <div id="left"></div>
       <button type="button" class="foot to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg><span id="settings-label"></span></button>
+      <button type="button" class="foot quit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M7.1 6.2a7.5 7.5 0 1 0 9.8 0"/></svg><span></span></button>
     </div>
     <div class="stage" id="stage">
       <div id="graph" tabindex="0" role="application"></div>
@@ -402,6 +411,7 @@ ${RETRO}  }
     <button type="button" class="back hidden" id="back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5.5M12 5l-7 7 7 7"/></svg><span id="back-label"></span></button>
     <div class="brand">${LOGO}<b>Recall</b><span id="version"></span></div>
     <nav id="nav" aria-label="Sections"></nav>
+    <button type="button" class="foot quit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M7.1 6.2a7.5 7.5 0 1 0 9.8 0"/></svg><span></span></button>
   </aside>
   <main><div class="page" id="app"></div></main>
 </div>
@@ -417,7 +427,7 @@ ${RETRO}  }
   <p id="ask-text"></p>
   <div class="acts" id="ask-acts"></div>
 </dialog>
-<div id="downbar" class="hidden" role="alert"></div>
+<dialog id="closed" tabindex="-1" aria-labelledby="closed-title" aria-describedby="closed-text">${LOGO}<h2 id="closed-title"></h2><p id="closed-text"></p></dialog>
 <script>${FORCE_GRAPH.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 "use strict";
@@ -483,18 +493,24 @@ var T = {
     disconnectedNow: function (n) { return n + " disconnected. Restart it to apply the change."; },
     code: "Claude Code",
     codeDesc: "Run this command once in the terminal.",
+    codexNote: "In the ChatGPT app, Recall works in the Codex chats that run on this computer.",
     copy: "Copy",
     copied: "Copied",
     devLead: "Information for connecting other tools and for troubleshooting.",
-    address: "MCP address",
-    addressDesc: "Available to apps that connect to a URL, while Recall is open.",
+    address: "For tools that connect to a URL",
+    addressDesc: function (url) { return "Run this command in a terminal and leave it running. The memory is then at " + url + ", with no password, for every program on this computer."; },
     settings: "Settings file",
     settingsDesc: "Contains Recall's settings, shared by all connected apps.",
     errTitle: "Errors",
     errDesc: "Recall keeps an error log on this computer, without the content of your pages. Copy it if you want to report one.",
     errNone: "No errors so far.",
     expired: "Your session has expired. Open Recall again to continue.",
-    closed: "Recall is not running. Open it again, then reload this page.",
+    closed: "Recall is closed.",
+    quit: "Quit",
+    quitting: "Closing...",
+    closedTitle: "Recall is closed",
+    closedText: function (where) { return "Your connected apps keep using the memory. To come back here, open Recall from " + where + ": this page starts again by itself."; },
+    whereOpen: { win: "the Start menu", mac: "your Applications folder", other: "your apps menu" },
     toSettings: "Settings",
     toDash: "Back to the dashboard",
     search: "Search pages",
@@ -612,6 +628,7 @@ var T = {
     updVerifying: "Verifying the download...",
     updRestarting: "Restarting...",
     updFailed: function (v) { return "Update failed. Recall is still on version " + v + "."; },
+    updUndone: function (v, now) { return "Version " + v + " did not start, so you are still using " + now + "."; },
     updBroken: "Update failed: the downloaded file is damaged. Try again.",
     updManual: function (v) { return "Recall " + v + " is available. Download it from the release page."; },
     updOffline: "Could not reach the server. Check your connection and try again.",
@@ -678,18 +695,24 @@ var T = {
     disconnectedNow: function (n) { return n + " scollegata. Riavviala per applicare la modifica."; },
     code: "Claude Code",
     codeDesc: "Esegui questo comando una sola volta nel terminale.",
+    codexNote: "Nell'app ChatGPT, Recall funziona nelle chat di Codex che girano su questo computer.",
     copy: "Copia",
     copied: "Copiato",
     devLead: "Informazioni per collegare altri strumenti e risolvere i problemi.",
-    address: "Indirizzo MCP",
-    addressDesc: "Disponibile per le app che si collegano tramite URL, mentre Recall è aperto.",
+    address: "Per gli strumenti che si collegano tramite URL",
+    addressDesc: function (url) { return "Esegui questo comando in un terminale e lascialo aperto. La memoria sarà su " + url + ", senza password, per tutti i programmi di questo computer."; },
     settings: "File delle impostazioni",
     settingsDesc: "Contiene le impostazioni di Recall, condivise da tutte le app collegate.",
     errTitle: "Errori",
     errDesc: "Recall tiene su questo computer un registro degli errori, senza il contenuto delle pagine. Copialo se vuoi segnalarne uno.",
     errNone: "Nessun errore finora.",
     expired: "Sessione scaduta. Riapri Recall per continuare.",
-    closed: "Recall non è in esecuzione. Riaprilo e ricarica la pagina.",
+    closed: "Recall è chiuso.",
+    quit: "Esci",
+    quitting: "Chiusura in corso...",
+    closedTitle: "Recall è chiuso",
+    closedText: function (where) { return "Le app collegate continuano a usare la memoria. Per tornare qui, apri Recall " + where + ": questa pagina riparte da sola."; },
+    whereOpen: { win: "dal menu Start", mac: "dalla cartella Applicazioni", other: "dal menu delle app" },
     toSettings: "Impostazioni",
     toDash: "Torna alla dashboard",
     search: "Cerca nelle pagine",
@@ -807,6 +830,7 @@ var T = {
     updVerifying: "Verifica del file in corso...",
     updRestarting: "Riavvio in corso...",
     updFailed: function (v) { return "Aggiornamento non riuscito. Recall è ancora alla versione " + v + "."; },
+    updUndone: function (v, now) { return "La versione " + v + " non si è avviata: stai ancora usando la " + now + "."; },
     updBroken: "Aggiornamento non riuscito: il file scaricato è danneggiato. Riprova.",
     updManual: function (v) { return "Recall " + v + " è disponibile. Scaricalo dalla pagina delle novità."; },
     updOffline: "Impossibile raggiungere il server. Controlla la connessione e riprova.",
@@ -841,9 +865,10 @@ var T = {
 };
 
 var fromHash = (location.hash.match(/t=([0-9a-f]+)/) || [])[1];
-var token = fromHash || sessionStorage.getItem("recall-token") || "";
+var token = fromHash || localStorage.getItem("recall-token") || "";
 // Only a fresh token is taken out of the address: #settings must survive a reload
-if (fromHash) { sessionStorage.setItem("recall-token", token); history.replaceState(null, "", location.pathname); }
+// Kept after the browser is closed: the address is the same every time, so a bookmark works
+if (fromHash) { localStorage.setItem("recall-token", token); history.replaceState(null, "", location.pathname); }
 var S = null;
 var L = T.en;
 var section = "memory";
@@ -883,10 +908,30 @@ function toast(text, bad, action) {
   toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, Math.max(action ? 12000 : bad ? 9000 : 6000, text.length * 60));
 }
 
-// A fixed bar while Recall cannot be reached, gone at the first answer; not during an update's restart
-function down(on) {
-  document.getElementById("downbar").textContent = L.closed;
-  document.getElementById("downbar").className = on && !restartWait ? "" : "hidden";
+// Recall ended, with the button or by itself: the page says so, and starts again when Recall does
+var closedTimer = 0;
+function isThere() { return fetch("/api/ping", { headers: { "x-recall-token": token } }); }
+function comeBack() { isThere().then(function () { location.reload(); }, function () {}); }
+function showClosed() {
+  if (closedTimer || restartWait) return;
+  closedTimer = setInterval(comeBack, 3000);
+  var p = navigator.platform;
+  document.getElementById("closed-title").textContent = L.closedTitle;
+  document.getElementById("closed-text").textContent = L.closedText(L.whereOpen[/^Win/.test(p) ? "win" : /^Mac/.test(p) ? "mac" : "other"]);
+  document.getElementById("closed").showModal();
+}
+// Nothing to go back to under it
+document.getElementById("closed").addEventListener("cancel", function (e) { e.preventDefault(); });
+// Browsers let a second Esc through
+document.getElementById("closed").addEventListener("close", function () { this.showModal(); });
+
+function quit() {
+  [].forEach.call(document.querySelectorAll(".quit"), function (b) { b.disabled = true; b.querySelector("span").textContent = L.quitting; });
+  // It answers when what it was doing is done
+  api("POST", "/api/quit").then(showClosed, function (e) { quitLabels(); if (!e.closed) toast(e.message, true); });
+}
+function quitLabels() {
+  [].forEach.call(document.querySelectorAll(".quit"), function (b) { b.disabled = false; b.querySelector("span").textContent = L.quit; });
 }
 
 function tr(message) { return (L.errors && L.errors[message.replace(/^Not saved: /, "")]) || message; }
@@ -897,7 +942,6 @@ function api(method, path, data) {
     headers: { "content-type": "application/json", "x-recall-token": token },
     body: data ? JSON.stringify(data) : undefined
   }).then(function (r) {
-    down(false);
     return r.json().then(function (j) {
       if (r.status === 401) throw new Error(L.expired);
       if (!r.ok) {
@@ -910,7 +954,8 @@ function api(method, path, data) {
   }, function () {
     var e = new Error(L.closed);
     e.closed = true;
-    down(true);
+    // One lost request is not the end: ask again before saying it
+    isThere().catch(showClosed);
     throw e;
   });
 }
@@ -1107,7 +1152,7 @@ function changer(close, want) {
 
 function appRow(a) {
   if (!a.installed) return item(a.name, L.notFound, null, "off");
-  var desc = el("div", { className: "desc", text: a.connected ? L.connected : L.notConnected });
+  var desc = el("div", { className: "desc", text: (a.connected ? L.connected : L.notConnected) + (a.id === "codex" ? ". " + L.codexNote : "") });
   var s = switcher(a.connected, a.name, function (s, on) {
     busy(s, true);
     api("POST", "/api/apps", { id: a.id, connect: on })
@@ -1149,9 +1194,9 @@ function devPage() {
     el("h1", { text: L.sections.dev }),
     el("p", { className: "lead", text: L.devLead }),
     el("div", { className: "item stack" }, [
-      el("div", { className: "info" }, [el("div", { className: "name", text: L.address }), el("div", { className: "desc", text: L.addressDesc })]),
-      el("code", { text: S.mcpUrl }),
-      el("div", { className: "row-actions" }, [copyButton(S.mcpUrl)])
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.address }), el("div", { className: "desc", text: L.addressDesc(S.http.url) })]),
+      el("code", { text: S.http.command }),
+      el("div", { className: "row-actions" }, [copyButton(S.http.command)])
     ]),
     el("div", { className: "item stack" }, [
       el("div", { className: "info" }, [el("div", { className: "name", text: L.settings }), el("div", { className: "desc", text: L.settingsDesc })]),
@@ -1251,6 +1296,10 @@ function showUpdate(u) {
   if (first && u.updatedFrom && !localStorage.getItem("recall-updated-" + u.current)) {
     localStorage.setItem("recall-updated-" + u.current, "1");
     note = { text: L.updDone(u.current), done: true, ok: true };
+  }
+  if (first && u.undone && localStorage.getItem("recall-undone") !== u.undone) {
+    localStorage.setItem("recall-undone", u.undone);
+    note = { text: L.updUndone(u.undone, u.current), bad: true, ok: true };
   }
   // Rebuilding unchanged buttons every second would eat clicks and keyboard focus
   var key = JSON.stringify(u);
@@ -1356,6 +1405,7 @@ function checkNow() {
 // Pressed by the person, so one yes is enough: download, check, restart
 function applyNow() {
   U.step = "downloading";
+  localStorage.removeItem("recall-undone");
   renderUpd();
   api("POST", "/api/update/apply", { wait: false }).then(showUpdate, function (e) {
     // The connection drops when Recall restarts: that is the good case
@@ -1383,21 +1433,23 @@ function tell(text, bad) {
   renderUpd();
 }
 
-// Recall comes back on the same address: reload once it answers with the new version
+// Recall comes back on the same address: with the new version or, if that did not start, with this one
 function waitRestart() {
   if (restartWait) return;
   clearTimeout(pollTimer);
   var since = Date.now();
   restartWait = setInterval(function () {
-    if (Date.now() - since > 30000) {
+    // Longer than a start that fails and is undone
+    if (Date.now() - since > 75000) {
       clearInterval(restartWait);
       lost = true;
       offered = false;
       renderUpd();
       return;
     }
-    api("GET", "/api/state").then(function (s) {
-      if (s.version !== S.version) { clearInterval(restartWait); location.reload(); }
+    // The one that is leaving says "restarting" until its end
+    api("GET", "/api/update").then(function (u) {
+      if (u.step !== "restarting") { clearInterval(restartWait); location.reload(); }
     }).catch(function () {});
   }, 1000);
   renderUpd();
@@ -1413,7 +1465,7 @@ function updSettings() {
       .catch(function (e) { toast(e.message, true); });
   });
   // An install that failed by itself says nothing at the top, so it shows here
-  var failed = U && U.error && U.step === "idle" ? " " + (U.error.code === "broken" ? L.updBroken : L.updFailed(U.current)) : "";
+  var failed = !U || U.step !== "idle" ? "" : U.error ? " " + (U.error.code === "broken" ? L.updBroken : L.updFailed(U.current)) : U.undone ? " " + L.updUndone(U.undone, U.current) : "";
   return [item(L.updTitle, L.updHelp + failed, [sel])];
 }
 
@@ -1454,6 +1506,7 @@ function render() {
   L = T[S.lang] || T.en;
   document.documentElement.lang = S.lang;
   applyTheme(S.theme);
+  quitLabels();
   var dash = S.configured && !lostMemory() && location.hash !== "#settings";
   document.getElementById("dash").className = dash ? "" : "hidden";
   document.getElementById("shell").className = dash ? "shell hidden" : "shell";
@@ -2536,10 +2589,12 @@ document.getElementById("graph").addEventListener("blur", redraw);
   input.addEventListener("focus", function () { if (input.value.trim() && mode !== "list") input.dispatchEvent(new Event("input")); });
 })();
 
+[].forEach.call(document.querySelectorAll(".quit"), function (b) { b.addEventListener("click", quit); });
 [].forEach.call(document.querySelectorAll(".to-settings"), function (b) { b.addEventListener("click", function () { location.hash = "settings"; }); });
 window.addEventListener("hashchange", function () { if (S) render(); });
 // Back on the window: read the memory again, an AI may have saved something meanwhile
 window.addEventListener("focus", function () {
+  if (closedTimer) return comeBack();
   if (!S || !S.configured) return;
   var was = lostMemory();
   if (location.hash === "#settings" && !was) return;

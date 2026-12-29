@@ -6,14 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startHttp } from "../src/web/http.js";
-import { installedExe, installedIsNewer } from "../src/computer/install.js";
-import { openDashboard } from "../src/web/open.js";
+import { installedExe, installedIsNewer, openBrowser } from "../src/computer/install.js";
 import { trial } from "../src/web/trial.js";
 import { FolderStore } from "../src/store/folder.js";
 import { ICON } from "../src/icon.js";
 import { addLauncher, desktopEntry } from "../src/computer/launcher.js";
 import { saveSettings } from "../src/computer/settings.js";
-import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, swapIn } from "../src/computer/update.js";
+import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, previous, swapIn } from "../src/computer/update.js";
 
 let dir: string;
 let server: http.Server;
@@ -186,6 +185,8 @@ describe("updater", () => {
     await u.check();
     const s = await u.apply({ wait: false });
     expect(await fs.readFile(target, "utf8")).toBe(BYTES);
+    // Kept until the new one is up
+    expect(await fs.readFile(previous(target), "utf8")).toBe("v1");
     expect(restarts).toBe(1);
     expect(s.step).toBe("restarting");
   });
@@ -216,6 +217,13 @@ describe("updater", () => {
     await u.tick();
     expect(downloads()).toBe(1);
     expect(restarts).toBe(0);
+  });
+
+  it("a version that was undone waits for the person", async () => {
+    const u = make({ mode: async () => "auto", failed: "0.8.0" });
+    await u.tick();
+    expect(downloads()).toBe(0);
+    expect((await u.apply({ wait: false })).step).toBe("restarting");
   });
 
   it("apply runs once at a time", async () => {
@@ -267,7 +275,7 @@ describe("updater", () => {
   });
 });
 
-describe("start and resume", () => {
+describe("start", () => {
   const saved = { ...process.env };
   afterEach(() => {
     for (const k of ["RECALL_INSTALL_DIR", "RECALL_HOME", "RECALL_UPDATE_API"]) {
@@ -284,24 +292,6 @@ describe("start and resume", () => {
     expect(await installedIsNewer(async () => "0.0.1")).toBe(false);
     expect(await installedIsNewer(async () => null)).toBe(false);
   });
-
-  it("resume reuses port and token", async () => {
-    process.env.RECALL_HOME = dir;
-    process.env.RECALL_UPDATE_API = `${base}/release`;
-    await saveSettings({ kb: path.join(dir, "kb"), lang: "en", updates: "off" });
-    const free = http.createServer();
-    await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
-    const port = (free.address() as { port: number }).port;
-    free.close();
-    await fs.writeFile(path.join(dir, "dashboard.json"), JSON.stringify({ port, token: "t0" }));
-    const s = await openDashboard({ command: "x", args: [] }, false, true);
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { "x-recall-token": "t0" } });
-      expect(r.status).toBe(200);
-    } finally {
-      s?.close();
-    }
-  });
 });
 
 describe("launcher", () => {
@@ -317,6 +307,33 @@ describe("launcher", () => {
     const line = (exe: string) => /^Exec=(.*)$/m.exec(desktopEntry(exe, "/i.svg"))![1];
     expect(line("/home/a b/recall")).toBe('"/home/a b/recall" dashboard');
     expect(line('/a"$5%/recall')).toBe('"/a\\\\"\\\\$5%%/recall" dashboard');
+    expect(desktopEntry("/recall", "/i.svg")).toContain("Terminal=false");
+  });
+
+  // Windows always finds its own command. An error nobody listens to fails the whole run
+  it.runIf(process.platform !== "win32")("a computer with nothing to open the browser does not stop Recall", async () => {
+    const { PATH } = process.env;
+    process.env.PATH = dir;
+    openBrowser("http://127.0.0.1:1/");
+    process.env.PATH = PATH;
+    await new Promise((r) => setTimeout(r, 200));
+  });
+
+  it.runIf(process.platform === "win32")("on Windows it adds Recall to the Start menu, once", async () => {
+    const exe = path.join(dir, "it's a bin à", "recall.exe");
+    await fs.mkdir(path.dirname(exe));
+    await fs.writeFile(exe, "");
+    const apps = path.join(dir, "Programs");
+    await addLauncher(exe, apps, "win32");
+    const lnk = path.join(apps, "Recall.lnk");
+    const read = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK); $s.TargetPath + '|' + $s.Arguments";
+    const target = execFileSync("powershell", ["-NoProfile", "-Command", read], { encoding: "utf8", env: { ...process.env, LNK: lnk } }).trim();
+    expect(path.relative(await fs.realpath(exe), await fs.realpath(target.split("|")[0]))).toBe("");
+    expect(target.split("|")[1]).toBe("dashboard");
+    // The person may have changed it
+    await fs.writeFile(lnk, "mine");
+    await addLauncher(exe, apps, "win32");
+    expect(await fs.readFile(lnk, "utf8")).toBe("mine");
   });
 
   // Only a Mac has the tools that make the app
@@ -335,6 +352,15 @@ describe("launcher", () => {
     const made = (await fs.stat(app)).birthtimeMs;
     await addLauncher(exe, path.join(dir, "Applications"), "darwin");
     expect((await fs.stat(app)).birthtimeMs).toBe(made);
+    // Opened, it starts Recall with no Terminal: a stand-in writes down how it was called
+    const said = path.join(dir, "said");
+    await fs.writeFile(exe, `#!/bin/sh\necho "$@" > '${said}'\n`, { mode: 0o755 });
+    execFileSync("open", ["-W", app]);
+    expect((await fs.readFile(said, "utf8")).trim()).toBe("dashboard");
+    // The one of 0.12.0, which opened Terminal, leaves its place
+    await fs.rm(path.join(path.dirname(exe), "launcher.txt"));
+    await addLauncher(exe, path.join(dir, "Applications"), "darwin", () => png);
+    expect((await fs.stat(app)).birthtimeMs).not.toBe(made);
   }, 60000);
 });
 

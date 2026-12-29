@@ -2,7 +2,7 @@
 
 Recall is one program that runs in two ways. An AI app starts it as an engine, which reads and writes the memory for that app. The user starts it as the dashboard, a page in the browser to look at the memory and change the settings. Both work on the same folder of Markdown files. There is no database, and no service has to stay on.
 
-This page describes version 0.12.0.
+This page describes version 0.13.0.
 
 ## Overview
 
@@ -40,7 +40,8 @@ flowchart TB
 | Process | Started by | Ends when | How many |
 |---|---|---|---|
 | Engine (`recall`, `recall serve`) | an AI app | the app closes it, quits or crashes | one for each connection an app opens |
-| Dashboard (`recall dashboard`, or a double-click) | the user | its window is closed | meant to be one |
+| Opener (`recall dashboard`, or a double-click) | the user | the page is open, after about a second | one for each opening |
+| Dashboard (`recall dashboard --foreground`) | the opener, in the background | the user clicks Quit, or no page asks for 5 minutes | one |
 | HTTP server (`recall --http`) | the user, for tools that connect to a URL | it is stopped | as many as are started |
 
 ## Saving
@@ -138,7 +139,23 @@ If Recall dies on the way, the next save or the next start of the dashboard read
 
 ## Opening the dashboard and updating
 
-Opening Recall while a dashboard is running shows that one again. Its port and token are in `~/.recall/dashboard.json`.
+The program the user starts is only an opener. The dashboard runs in the background, with no window.
+
+```mermaid
+flowchart TB
+  open[Take the start lock] --> there{Does a dashboard<br/>answer?}
+  there -- same version --> page[Open its page<br/>in the browser]
+  there -- an older one --> quit[Ask it to quit] --> start
+  there -- no --> start[Start one in the background]
+  start --> answers{Does it answer<br/>within 30 seconds?}
+  answers -- yes --> page
+  answers -- no, after an update --> back[Put the previous version back<br/>and start that] --> page
+  answers -- no --> problem[Open a page that says<br/>what is wrong]
+```
+
+Port and token are in `~/.recall/dashboard.json` and stay the same from one start to the next, so a page left open works again when Recall comes back. Every open page asks for news every 30 seconds, and after 5 minutes without questions the dashboard ends. The time is counted in checks and not with the clock, so the hours the computer sleeps do not count. Saves, moves and updates finish first.
+
+A person is told from an AI app by the standard input: an app always uses a pipe.
 
 ```mermaid
 sequenceDiagram
@@ -150,22 +167,27 @@ sequenceDiagram
   D->>N: start it as recall.exe.new --version
   N->>N: on a made-up memory: save, read, open the dashboard
   N-->>D: its version, or an error
-  alt it works
-    D->>D: rename the old file away and the new one into place
-    D->>N: restart on the same address
-  else it does not
+  alt it does not work
     D->>D: delete it and keep the version in use
+  else it works
+    D->>D: rename the old file to recall.exe.previous and the new one into place
+    D->>N: free the port and start it in the background
+    alt it answers
+      D->>D: end
+    else it does not
+      D->>D: put the previous file back, start it and end
+    end
   end
 ```
 
-A running program cannot be overwritten on Windows but it can be renamed, so the old file stays as `recall.exe.<number>.old` until nothing uses it. Apps that are open keep the version they started with, so the dashboard asks to restart them after an update. After the update from 0.11.0 it names them and keeps asking, because that version ignores the lock.
+A running program cannot be overwritten on Windows but it can be renamed, so once the new version answers the old file is called `recall.exe.<number>.old`, and stays until nothing uses it. A version that was undone is written in the settings, and automatic updates leave it alone. Apps that are open keep the version they started with, so the dashboard asks to restart them after an update. After the update from 0.11.0 it names them and keeps asking, because that version ignores the lock.
 
 ## Where things are
 
 | What | Windows | macOS | Linux |
 |---|---|---|---|
 | Program | `%LOCALAPPDATA%\Programs\Recall` | `~/Library/Application Support/Recall/bin` | `~/.local/share/recall/bin` |
-| Shortcut to open it | none, open `recall.exe` | `~/Applications/Recall.app` | `~/.local/share/applications/recall.desktop` |
+| Shortcut to open it | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Recall.lnk` | `~/Applications/Recall.app` | `~/.local/share/applications/recall.desktop` |
 | Memory | the folder you choose, `Documents/Recall` if you do not | same | same |
 
 Everything else is in `.recall` in the home folder, on every system:
@@ -173,11 +195,12 @@ Everything else is in `.recall` in the home folder, on every system:
 | File | What it holds |
 |---|---|
 | `settings.json` | memory folder, language, theme, updates |
-| `dashboard.json` | port and token of the open dashboard |
-| `lock.db` | nothing: SQLite is used only for its lock |
+| `dashboard.json` | port, token and process number of the last dashboard |
+| `lock.db`, `start.db` | nothing: SQLite is used only for its lock. One is for saves, the other for starting the dashboard |
 | `undo-<code>.json` | one for each memory: the number of its last save and, only while a save is going on, the old texts |
 | `kept/` | pages to check, after a save that met somebody else's change |
 | `move.json` | only while the memory is moving |
+| `problem.html` | the page that says why Recall did not open, the last time it happened |
 | `errors.log` | time, version, system, operation, error code and function names. No texts, page names or paths |
 
 Up to 0.11.0 the settings were in `%APPDATA%\Recall`, `~/Library/Application Support/Recall` or `~/.config/recall`. The dashboard and `recall setup` copy them to the new place and keep the old file in step, so an app still running 0.11.0 finds the memory at its next start.
@@ -185,7 +208,8 @@ Up to 0.11.0 the settings were in `%APPDATA%\Recall`, `~/Library/Application Sup
 ## Safety
 
 - Recall listens on `127.0.0.1` only, and refuses requests whose `Host` or `Origin` is another site.
-- Every dashboard request needs the random token in the address Recall opened. The `/mcp` address does not ask for it, so other programs on the same computer can read and change the memory while the dashboard is open.
+- Every dashboard request needs the random token in the address Recall opened. It is made once and kept in a file that only the user can read. To change it, quit Recall and delete `dashboard.json`.
+- The dashboard does not serve the memory to other programs. `recall --http` does, on `/mcp` and without a token: whoever starts it opens the memory to every program on the computer.
 - Sources in `raw/` are given to the model marked as untrusted, and no tool can write there.
 - `remember` and `write` refuse passwords, tokens and keys.
 
@@ -206,5 +230,7 @@ Every operation reads all the pages again. There is no index to keep up to date,
 - An editor that saves the same page in the same instant as Recall, or that saves an old copy, can overwrite an entry.
 - Apps that still run 0.11.0 ignore the lock until they are restarted.
 - An app connected with `--kb` stays on that folder and does not follow a move.
-- Opening Recall twice in the same moment can start two dashboards, and after an update the old process stays, doing nothing, until its window is closed.
-- If a new version passes its test but its dashboard does not open later, the previous one has to be put back by hand.
+- The browser can put a tab to sleep. It then stops asking, so Recall ends and the tab says so when the user comes back to it.
+- A dashboard of 0.12.0 or older does not know how to quit when asked. If a newer file is opened by hand while it is open, it stays until its window is closed.
+- On a computer that several people use at the same time, another user's program could take the port while Recall is closed and receive the token from a page left open.
+- The way back works from 0.13.0 on: the update from 0.12.0 to a version that does not start has to be undone by hand.

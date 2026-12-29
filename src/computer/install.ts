@@ -64,8 +64,7 @@ export async function installedIsNewer(run = versionOf): Promise<boolean> {
   return !!v && newer(v, VERSION);
 }
 
-// Starts another Recall in this same window and ends when it ends: the window the person was told
-// to keep open stays the one that runs the dashboard
+// Starts another Recall in this same window and ends when it ends
 export function runAndWait(exe: string, args: string[], env?: NodeJS.ProcessEnv): void {
   const child = spawn(exe, args, { stdio: "inherit", env, windowsHide: false });
   child.on("exit", (code) => process.exit(code ?? 0));
@@ -78,9 +77,6 @@ export function runAndWait(exe: string, args: string[], env?: NodeJS.ProcessEnv)
 export function openBrowser(url: string) {
   const [cmd, args] =
     process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  try {
-    spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true }).unref();
-  } catch {
-    // No browser to open: the address is printed anyway
-  }
+  // No browser to open: the address is printed anyway
+  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => undefined).unref();
 }

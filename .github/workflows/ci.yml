@@ -36,18 +36,35 @@ jobs:
           chmod +x recall.new
           ./recall.new --version
           rm recall.new
-      # Recall.app can only be made and opened on a real Mac: check it is there and starts Recall
-      - if: matrix.node == 24 && runner.os == 'macOS'
-        name: Open Recall from the Applications folder
+      # What a person does: opens Recall, quits, and opens it again from the entry it made for itself
+      - if: matrix.node == 24
+        name: Open Recall, quit, and open it from the apps menu
+        shell: bash
         run: |
-          data="$HOME/Library/Application Support/Recall"
-          mkdir -p "$data"
-          echo "{\"kb\":\"$HOME/kb\",\"updates\":\"off\"}" > "$data/settings.json"
-          build/exe/recall dashboard --no-browser & pid=$!
-          for i in $(seq 30); do [ -d ~/Applications/Recall.app ] && break; sleep 1; done
-          kill $pid
-          wait $pid || true
-          open ~/Applications/Recall.app
-          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS -o /dev/null http://127.0.0.1:7437/
+          exe=$(ls build/exe/recall*)
+          answers() { curl --retry 30 --retry-delay 1 --retry-connrefused -fsS -o /dev/null http://127.0.0.1:7437/; }
+          quits() {
+            token=$(node -p "JSON.parse(require('fs').readFileSync(require('os').homedir() + '/.recall/dashboard.json')).token")
+            curl -fsS -X POST -H "x-recall-token: $token" http://127.0.0.1:7437/api/quit
+            for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:7437/ || return 0; sleep 1; done
+            return 1
+          }
+          case "$RUNNER_OS" in
+            Windows) old="$APPDATA/Recall" ;;
+            macOS) old="$HOME/Library/Application Support/Recall" ;;
+            Linux) old="$HOME/.config/recall" ;;
+          esac
+          mkdir -p "$old"
+          node -e "require('fs').writeFileSync(process.argv[1], JSON.stringify({ kb: require('os').homedir() + '/kb', updates: 'off' }))" "$old/settings.json"
+          "$exe" dashboard --no-browser
+          answers
           # The settings moved from the old place
           test -f "$HOME/.recall/settings.json"
+          quits
+          case "$RUNNER_OS" in
+            Windows) powershell -NoProfile -Command 'Start-Process "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Recall.lnk"' ;;
+            macOS) open ~/Applications/Recall.app ;;
+            Linux) grep -q Terminal=false ~/.local/share/applications/recall.desktop; "$exe" < /dev/null ;;
+          esac
+          answers
+          quits

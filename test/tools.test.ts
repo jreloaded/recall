@@ -619,6 +619,16 @@ describe("server", () => {
     }
   });
 
+  it("does not serve the memory from the dashboard", async () => {
+    const http = await startHttp(new FolderStore(root), async () => EN, 0, { token: "t", launch: { command: "x", args: [] } });
+    try {
+      const r = await fetch(`http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      expect(r.status).toBe(404);
+    } finally {
+      http.close();
+    }
+  });
+
   it("says it and keeps running when the memory folder cannot be opened", async () => {
     const broken = await startHttp(new FolderStore(path.join(root, "gone")), async () => EN, 0);
     const port = (broken.address() as { port: number }).port;
@@ -1033,14 +1043,14 @@ describe("dashboard page", () => {
     expect(PAGE).not.toMatch(/<\/script>[\s\S]*<\/script>[\s\S]*<\/script>[\s\S]*<\/script>/); // two scripts: the library and ours
   });
 
-  it("the page carries its own icon: in the browser tab and next to the name", () => {
+  it("the page carries its own icon: in the browser tab, next to the name and when it is closed", () => {
     const tab = /<link rel="icon" href="data:image\/svg\+xml,([^"]+)">/.exec(PAGE)!;
     expect(decodeURIComponent(tab[1])).toBe(ICON_SMALL);
-    expect(PAGE.split(ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" ')).length - 1).toBe(2);
+    expect(PAGE.split(ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" ')).length - 1).toBe(3);
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "askUpdate", "askRestart", "later", "restart", "updDone", "noRestart", "updLimited", "updChecking", "lostTitle", "deniedTitle", "deniedHow", "deniedThere", "lostHow", "lostFind", "lostNew", "noneThere", "restartNote", "restartDone", "oldNote", "ignore", "movedLeft", "keptNote", "keptShow", "keptOk", "keptLead", "errTitle", "errDesc", "errNone", "nearbyHelp", "timeline", "timeHelp", "themeLead", "retro", "replacedBy", "noHistory"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "askUpdate", "askRestart", "later", "restart", "updDone", "noRestart", "updLimited", "updChecking", "lostTitle", "deniedTitle", "deniedHow", "deniedThere", "lostHow", "lostFind", "lostNew", "noneThere", "restartNote", "restartDone", "oldNote", "ignore", "movedLeft", "keptNote", "keptShow", "keptOk", "keptLead", "errTitle", "errDesc", "errNone", "nearbyHelp", "timeline", "timeHelp", "themeLead", "retro", "replacedBy", "noHistory", "quit", "closedTitle", "closedText", "updUndone", "codexNote"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
   });

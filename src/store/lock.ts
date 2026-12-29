@@ -37,7 +37,7 @@ let last: Promise<unknown> = Promise.resolve();
 export function withLock<T>(fn: () => Promise<T>, wait = 30000): Promise<T> {
   const end = Date.now() + wait;
   const run = last.then(async () => {
-    const db = await take(end);
+    const db = await take("lock.db", end, () => (existsSync(inHome("move.json")) ? "The memory is being moved to another folder. Try again in a few minutes." : "Recall is busy with other saves. Try again."));
     try {
       return await fn();
     } finally {
@@ -48,8 +48,19 @@ export function withLock<T>(fn: () => Promise<T>, wait = 30000): Promise<T> {
   return run;
 }
 
-async function take(end: number): Promise<DatabaseSync> {
-  const file = inHome("lock.db");
+// One start, or restart, of the dashboard at a time. Not the lock of the saves, which go on meanwhile.
+// Longer than an update that does not start and is undone
+export async function withStartLock<T>(fn: () => Promise<T>): Promise<T> {
+  const db = await take("start.db", Date.now() + 90000, () => "Recall is already starting. Try again in a minute.");
+  try {
+    return await fn();
+  } finally {
+    db.close();
+  }
+}
+
+async function take(name: string, end: number, busy: () => string): Promise<DatabaseSync> {
+  const file = inHome(name);
   for (;;) {
     let db: DatabaseSync | undefined;
     try {
@@ -61,7 +72,7 @@ async function take(end: number): Promise<DatabaseSync> {
       // Not a database: it holds no data, so empty it. Never delete it, or two processes could end up
       // locking two different files
       if ((e as { errcode?: number }).errcode === 26) truncateSync(file);
-      if (Date.now() > end) throw new Busy(existsSync(inHome("move.json")) ? "The memory is being moved to another folder. Try again in a few minutes." : "Recall is busy with other saves. Try again.", { cause: e });
+      if (Date.now() > end) throw new Busy(busy(), { cause: e });
       await sleep(15 + Math.random() * 20);
     }
   }

@@ -16,7 +16,7 @@ const NATIVE: Record<Lang, string> = { en: "English", it: "Italiano" };
 import { activeFolder } from "../computer/active.js";
 import { logError, readErrors } from "../computer/errors.js";
 import { FolderState, inspectFolder, moveMemory, notAllowed } from "../computer/relocate.js";
-import { defaultFolder, DEFAULT_THEME, Settings, SettingsPatch, THEMES, Theme, UPDATE_MODES, UpdateMode, loadSettings, saveSettings, settingsFile } from "../computer/settings.js";
+import { defaultFolder, DEFAULT_PORT, DEFAULT_THEME, Settings, SettingsPatch, THEMES, Theme, UPDATE_MODES, UpdateMode, loadSettings, saveSettings, settingsFile } from "../computer/settings.js";
 import { quote } from "../computer/setup.js";
 import { initIfEmpty } from "../memory/templates.js";
 import { VERSION } from "../version.js";
@@ -33,10 +33,12 @@ export interface Dashboard {
   claude?: App[];
   // Runs Claude Code's command; null when it is not on this computer. Tests pass a fake
   claudeCli?: ((args: string[]) => Promise<unknown>) | null;
-  // Address of the MCP endpoint on this same server, shown to the user
-  mcpUrl: string;
-  // Only the dashboard started by a person has one: tests and --http do not
+  // Only the dashboard started by a person has these: tests do not
   updater?: Updater;
+  // A page is there
+  seen?: () => void;
+  // Ends the dashboard, once what it is doing is done
+  quit?: () => Promise<void>;
 }
 
 // Operations that change files or apps; a restart for an update waits for them to end
@@ -97,7 +99,8 @@ async function state(d: Dashboard) {
     settingsFile: settingsFile(),
     restartApps: !!s.restartApps,
     oldFolder: await oldFolder(s),
-    mcpUrl: d.mcpUrl,
+    // Not the usual port, which this dashboard has
+    http: { command: [d.launch.command, ...d.launch.args, "--http", "--port", String(DEFAULT_PORT + 1)].map(quote).join(" "), url: `http://127.0.0.1:${DEFAULT_PORT + 1}/mcp` },
     claudeCode: `claude mcp add -s user recall -- ${[d.launch.command, ...d.launch.args].map(quote).join(" ")}`,
   };
 }
@@ -262,7 +265,15 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     json(res, 401, { error: "Open the dashboard from Recall: this address has expired." });
     return true;
   }
+  // Asked by a Recall that is starting, and by a page that waits for one: it does not count as a page
+  if (req.method === "GET" && url.pathname === "/api/ping") return json(res, 200, { version: VERSION }), true;
+  d.seen?.();
   try {
+    if (req.method === "POST" && url.pathname === "/api/quit" && d.quit) {
+      await d.quit();
+      res.setHeader("connection", "close");
+      return json(res, 200, { closed: true }), true;
+    }
     if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, await state(d)), true;
     if (req.method === "GET" && url.pathname === "/api/folder") return json(res, 200, { folder: await inspectFolder(path.resolve(url.searchParams.get("path") ?? "")) }), true;
     if (req.method === "GET" && url.pathname === "/api/errors") {
