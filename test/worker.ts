@@ -5,7 +5,7 @@ import { activeFolder } from "../src/computer/active.js";
 import { moveMemory, type MoveOptions } from "../src/computer/relocate.js";
 import { Kb } from "../src/memory/kb.js";
 import { FolderStore } from "../src/store/folder.js";
-import { withLock } from "../src/store/lock.js";
+import { Busy, withLock } from "../src/store/lock.js";
 
 const [mode, root, a, b] = process.argv.slice(2);
 export const PAGES = ["a.md", "b.md", "wiki/c.md"];
@@ -16,8 +16,13 @@ const add = (step: ((name: string) => unknown) | undefined, line: string) =>
     for (const p of PAGES) await kb.writeAtomic(p, `${(await kb.exists(p)) ? (await kb.load(p)).text : ""}${line}\n`);
   });
 
+// A save refused because Recall is busy is not lost: the message says to try again, as an app does
+async function insist(line: string) {
+  while (!(await add(undefined, line).then(() => true, (e) => { if (e.cause instanceof Busy) return false; throw e; })));
+}
+
 async function main() {
-  if (mode === "many") for (let i = 0; i < Number(b); i++) await add(undefined, `${a}-${i}`);
+  if (mode === "many") for (let i = 0; i < Number(b); i++) await insist(`${a}-${i}`);
   // Dies without a goodbye, like an app that crashes
   if (mode === "kill") await add((s) => s === a && process.kill(process.pid, "SIGKILL"), "killed");
   if (mode === "hold") await withLock(() => new Promise((r) => { console.log("held"); setTimeout(r, Number(a)); }));

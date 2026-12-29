@@ -189,7 +189,7 @@ describe("saving with others", () => {
       expect(new Set(lines).size).toBe(100);
     }
     expect(await files()).toEqual([]);
-  }, 60000);
+  }, 120000);
 
   it("killed at any step, the memory is whole again", async () => {
     const steps = ["note", ...PAGES.flatMap((p) => [`before ${p}`, `wrote ${p}`]), "done"];

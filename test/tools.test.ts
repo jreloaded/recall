@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import http from "node:http";
+import { connect } from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -617,6 +618,19 @@ describe("server", () => {
     } finally {
       http.close();
     }
+  });
+
+  it("answers a request that was arriving while it closes", async () => {
+    const http = await startHttp(new FolderStore(root), async () => EN, 0);
+    const port = (http.address() as { port: number }).port;
+    const socket = connect(port, "127.0.0.1");
+    socket.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n`);
+    await new Promise((r) => http.once("connection", () => setTimeout(r, 100)));
+    http.close();
+    socket.write("Connection: close\r\n\r\n");
+    let answer = "";
+    for await (const c of socket.setTimeout(3000, () => socket.destroy())) answer += c;
+    expect(answer).toContain("404");
   });
 
   it("does not serve the memory from the dashboard", async () => {

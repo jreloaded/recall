@@ -36,10 +36,11 @@ function reply(res: http.ServerResponse, status: number, message: string) {
 
 // With a dashboard it serves its page, without one it serves the memory on /mcp
 export function startHttp(storage: Storage, opts: () => Promise<Options>, port: number, dashboard?: Dashboard): Promise<http.Server> {
+  // The real port, also when the caller asked for any free one (0). Kept, because a server that is
+  // closing does not know it any more and may still get a request
+  let bound = port;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${HOST}`);
-    // The real port, also when the caller asked for any free one (0)
-    const bound = (server.address() as AddressInfo).port;
     if (!allowed(req.headers, bound)) return reply(res, 403, "Recall only answers requests from this computer.");
     try {
       // No /mcp here: the dashboard ends by itself, and an app connected to it could not start it again
@@ -67,6 +68,9 @@ export function startHttp(storage: Storage, opts: () => Promise<Options>, port: 
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, HOST, () => resolve(server));
+    server.listen(port, HOST, () => {
+      bound = (server.address() as AddressInfo).port;
+      resolve(server);
+    });
   });
 }
