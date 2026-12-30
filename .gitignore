@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.log
 build/
+src/ui/page.gen.ts

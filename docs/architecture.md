@@ -2,7 +2,7 @@
 
 Recall is one program that runs in two ways. An AI app starts it as an engine, which reads and writes the memory for that app. The user starts it as the dashboard, a page in the browser to look at the memory and change the settings. Both work on the same folder of Markdown files. There is no database, and no service has to stay on.
 
-This page describes version 0.13.0.
+This page describes version 0.14.0.
 
 ## Overview
 

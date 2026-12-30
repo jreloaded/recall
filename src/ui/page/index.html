@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Recall</title>
+<link rel="icon" href="data:image/svg+xml,{{icon}}">
+<style>
+{{css}}</style>
+</head>
+<body>
+<div id="dash" class="hidden">
+  <header>
+    {{logo}}<b>Recall</b>
+    <span class="ver" id="ver"></span>
+    <div id="upd" class="hidden" role="status" tabindex="-1"></div>
+    <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
+    <button type="button" class="btn gear to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg></button>
+  </header>
+  <div id="notices"></div>
+  <div class="cols">
+    <div class="col left">
+      <div id="left"></div>
+      <button type="button" class="foot to-settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3.1"/></svg><span id="settings-label"></span></button>
+      <button type="button" class="foot quit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M7.1 6.2a7.5 7.5 0 1 0 9.8 0"/></svg><span></span></button>
+    </div>
+    <div class="stage" id="stage">
+      <div id="graph" tabindex="0" role="application"></div>
+      <div class="time hidden" id="time" role="group"></div>
+      <div class="list hidden" id="list"></div>
+      <div class="empty hidden" id="empty"></div>
+      <div class="tip hidden" id="tip" aria-hidden="true"></div>
+      <div class="top"><div class="caption" id="caption"></div><div class="legend" id="legend"></div></div>
+      <div class="bottom">
+        <div class="modes" id="modes"></div>
+        <label class="near hidden" id="near-label"><input type="checkbox" id="near"><span id="near-text"></span></label>
+        <select id="about" class="hidden"></select>
+      </div>
+      <button type="button" class="btn fit hidden" id="fit"></button>
+    </div>
+    <div class="col right" id="right"></div>
+  </div>
+  <div class="sr" id="live" aria-live="polite"></div>
+</div>
+<div class="shell hidden" id="shell">
+  <aside id="side">
+    <button type="button" class="back hidden" id="back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5.5M12 5l-7 7 7 7"/></svg><span id="back-label"></span></button>
+    <div class="brand">{{logo}}<b>Recall</b><span id="version"></span></div>
+    <nav id="nav" aria-label="Sections"></nav>
+    <button type="button" class="foot quit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M7.1 6.2a7.5 7.5 0 1 0 9.8 0"/></svg><span></span></button>
+  </aside>
+  <main><div class="page" id="app"></div></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="upd-ask" tabindex="-1" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <h3 id="ask-title" aria-live="polite"></h3>
+  <svg viewBox="0 0 372 84" aria-hidden="true">
+    <path class="way" d="M6 38H56C96 38 92 14 132 14H316"/>
+    <path class="gone" pathLength="100" d="M6 38H56C96 38 92 14 132 14H316"/>
+    <circle class="from" cx="56" cy="38" r="8"/><circle class="to" cx="316" cy="14" r="8"/>
+    <g><text x="56" y="63"></text><text x="56" y="79"></text></g><g><text x="316" y="39"></text><text x="316" y="55"></text></g>
+  </svg>
+  <p id="ask-text"></p>
+  <div class="acts" id="ask-acts"></div>
+</dialog>
+<dialog id="closed" tabindex="-1" aria-labelledby="closed-title" aria-describedby="closed-text">{{logo}}<h2 id="closed-title"></h2><p id="closed-text"></p></dialog>
+<script>{{graph}}</script>
+<script>
+"use strict";
+{{js}}</script>
+</body>
+</html>

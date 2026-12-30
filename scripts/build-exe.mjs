@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync, rmSync, writeFileSync, statSync } from "node:f
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import "./build-page.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(root, "build", "exe");
