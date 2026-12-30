@@ -188,7 +188,7 @@ describe("write", () => {
     const out = await write(kb, { path: at, content: page, version });
     // The answer has the new version, so the next change needs no other read
     expect(out).toContain(`version ${versionOf(await get(at))}`);
-    // Read earlier and deleted since
+    // A page that was read earlier and has been deleted since then
     await expect(write(kb, { path: "wiki/gone/gone.md", content: page, version })).rejects.toThrow(/does not exist any more/);
   });
 
@@ -892,7 +892,7 @@ describe("dashboard api", () => {
     expect((await post("/api/settings", { lang: "it" })).status).toBe(200);
     expect((await post("/api/settings", { restartApps: false })).status).toBe(200);
     expect(await state()).toMatchObject({ lang: "it", restartApps: false });
-    // An app of before saved there again
+    // An app still connected to the old folder has saved there again
     await put("wiki/index.md", "# Index\n");
     expect((await state()).oldFolder).toBe(path.join(root, "wiki"));
     expect((await post("/api/settings", { oldKb: null })).status).toBe(200);

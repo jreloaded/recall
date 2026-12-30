@@ -28,9 +28,10 @@ export interface Change {
   text: string | null;
 }
 
-// Changes waiting to be saved. It reads like the memory after them
+// Changes waiting to be saved. Reading from it gives the memory as it will be after them
 export class Draft implements Files {
-  // What the rules saw, so the store can tell if somebody changed it since. null: seen missing
+  // The text of each page when it was read, so the store can tell if someone changed it since then.
+  // null: the page did not exist
   private seen = new Map<string, string | null>();
   private listed: Set<string> | null = null;
   private staged = new Map<string, string | null>();
@@ -60,8 +61,9 @@ export class Draft implements Files {
 
   async exists(rel: string): Promise<boolean> {
     if (this.staged.has(rel)) return this.staged.get(rel) !== null;
-    // The list can miss it: a link, or Log.md on a disk that does not mind the case. Only here and not
-    // in write: a rule that asked can take the old text along, one that did not would lose it
+    // The list can miss a file that exists: a link, or Log.md on a disk that ignores upper and lower case.
+    // write does not check this on purpose: for a file the code did not know about, the store then
+    // refuses the save instead of overwriting it
     if ((await this.original(rel)) === null && (await this.files.exists(rel))) this.seen.set(rel, await this.files.read(rel));
     return this.seen.get(rel) !== null;
   }

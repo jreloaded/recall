@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           build/exe/recall* --version
-          # Called .new, as an update does, it tries itself on a fake memory first
+          # With a name ending in .new, as during an update, it also tests itself on a fake memory
           cp build/exe/recall* recall.new
           chmod +x recall.new
           ./recall.new --version

@@ -26,11 +26,11 @@ function pollUpdate() {
 }
 
 function showUpdate(u) {
-  // A tab that slept through the restart finds a new Recall behind it
+  // Recall was updated while this tab was asleep: reload to get the new page
   if (S && u.current !== S.version) return location.reload();
   var first = !U;
   U = u;
-  // localStorage, not sessionStorage: shown in one tab only, not again in every new one
+  // localStorage and not sessionStorage, so the message appears once and not again in every new tab
   if (first && u.updatedFrom && !localStorage.getItem("recall-updated-" + u.current)) {
     localStorage.setItem("recall-updated-" + u.current, "1");
     note = { text: L.updDone(u.current), done: true, ok: true };
@@ -50,12 +50,13 @@ function showUpdate(u) {
 // A newer version that this copy can install and has not installed yet
 function installable() { return U && U.latest && U.canInstall && U.step === "idle"; }
 
-// What to say about updates now: a line next to the version, and the window (ask) when a yes is needed.
-// at is how far the window's line has gone, from the current version to the new one
+// What to show about updates: a line next to the version, or a window (ask) when the user must confirm.
+// at: progress of the line in the window, from 0 (current version) to 100 (new version)
 function updView() {
   var step = U && U.step;
   if (lost) return { text: L.noRestart, bad: true };
-  // Who said yes follows the steps in the window; the others, or an update that started itself, in the line
+  // The tab where the user confirmed shows the steps in the window. Other tabs, and updates that started by
+  // themselves, show them in the line next to the version
   var going = function (title, text, at) { return offered ? { ask: { title: title, text: text, at: at } } : { spin: true, text: title }; };
   if (restartWait || step === "restarting") return going(L.updRestarting, L.askReload, 100);
   if (step === "downloading") return going(L.updDownloading(U.latest), L.askThen, 50);
@@ -78,7 +79,7 @@ function later() {
 
 function newsLink() { return el("a", { className: "linkish", href: U.page, target: "_blank", rel: "noopener", text: L.updNews }); }
 
-// Returns true when it has just closed. Texts and line change in place; the buttons only with the question
+// Returns true when it has just closed the window. Nothing is drawn again while the title is the same
 var askShown = "";
 function renderAsk(a) {
   var d = document.getElementById("upd-ask"), was = d.open;
@@ -100,7 +101,8 @@ function renderAsk(a) {
   (acts.querySelector(".primary") || d).focus();
   return false;
 }
-// Esc: the same as Later. During the update it only hides the window, and the line goes on telling the steps
+// Esc works like Later. During an update it only hides the window, and the steps continue in the line
+// next to the version
 document.getElementById("upd-ask").addEventListener("close", function () { if (offered) later(); });
 
 function link(text, onClick) { return el("button", { type: "button", className: "linkish", text: text, on: { click: onClick } }); }
@@ -119,7 +121,7 @@ function renderUpd() {
   if (!v.text) buttons.forEach(function (b) { box.appendChild(b); });
   if (v.news && U.latest && U.page) box.appendChild(newsLink());
   if (v.text) buttons.forEach(function (b) { box.appendChild(b); });
-  // The button just pressed is gone: keep the keyboard here
+  // The button that was just pressed no longer exists: keep the keyboard focus here
   if (renderAsk(v.ask) || (had && !v.ask)) (box.querySelector("button") || box).focus();
 }
 
@@ -146,7 +148,7 @@ function applyNow() {
   localStorage.removeItem("recall-undone");
   renderUpd();
   api("POST", "/api/update/apply", { wait: false }).then(showUpdate, function (e) {
-    // The connection drops when Recall restarts: that is the good case
+    // Recall closes the connection when it restarts, so this is not an error
     if (e.closed) return waitRestart();
     offered = false;
     tell(e.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
@@ -177,7 +179,7 @@ function waitRestart() {
   clearTimeout(pollTimer);
   var since = Date.now();
   restartWait = setInterval(function () {
-    // Longer than a start that fails and is undone
+    // Longer than it takes to go back when the new version does not start
     if (Date.now() - since > 75000) {
       clearInterval(restartWait);
       lost = true;
@@ -185,7 +187,7 @@ function waitRestart() {
       renderUpd();
       return;
     }
-    // The one that is leaving says "restarting" until its end
+    // The old process answers "restarting" until it ends
     api("GET", "/api/update").then(function (u) {
       if (u.step !== "restarting") { clearInterval(restartWait); location.reload(); }
     }).catch(function () {});
@@ -202,7 +204,7 @@ function updSettings() {
       .then(function () { S.updates = sel.value; toast(L.saved); })
       .catch(function (e) { toast(e.message, true); });
   });
-  // An install that failed by itself says nothing at the top, so it shows here
+  // When an automatic install fails, nothing appears at the top of the page, so say it here
   var failed = !U || U.step !== "idle" ? "" : U.error ? " " + (U.error.code === "broken" ? L.updBroken : L.updFailed(U.current)) : U.undone ? " " + L.updUndone(U.undone, U.current) : "";
   return [item(L.updTitle, L.updHelp + failed, [sel])];
 }

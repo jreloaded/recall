@@ -20,7 +20,7 @@ export interface Settings {
   updates?: UpdateMode;
   // How the dashboard looks; missing means DEFAULT_THEME, "auto" is the light or dark of the computer
   theme?: Theme;
-  // Where the memory was before the last move: a 0.11.0 connected with --kb starts a memory there again
+  // Where the memory was before the last move. A 0.11.0 connected with --kb can create a new memory there
   oldKb?: string;
   // Set by the first start after 0.11.0: apps still open run that version, which ignores the lock
   restartApps?: boolean;
@@ -28,7 +28,7 @@ export interface Settings {
   failedUpdate?: string;
 }
 
-// null takes a key away
+// null removes a key
 export type SettingsPatch = { [K in keyof Settings]?: Settings[K] | null };
 
 export type UpdateMode = "auto" | "notify" | "off";
@@ -95,7 +95,8 @@ export async function loadSettings(): Promise<Settings> {
   return s;
 }
 
-// The caller holds the lock. The old file follows, so a 0.11.0 still around opens the same memory
+// The caller holds the lock. The old settings file is updated too, so a 0.11.0 that is still running
+// opens the same memory
 export async function writeSettings(patch: SettingsPatch): Promise<Settings> {
   const next = Object.fromEntries(Object.entries({ ...(await loadSettings()), ...patch }).filter(([, v]) => v !== null)) as Settings;
   const put = async (file: string) => {
@@ -113,7 +114,8 @@ export function saveSettings(patch: SettingsPatch): Promise<Settings> {
   return withLock(() => writeSettings(patch));
 }
 
-// Only what a person starts moves the settings here: an app may be in a sandbox with a view of its own
+// Called only when the user starts Recall, not an AI app: the app may run in a sandbox, where the old
+// settings folder can be a private copy
 export async function adoptSettings(): Promise<void> {
   const old = legacyFile();
   if (old && !existsSync(settingsFile()) && existsSync(old)) await saveSettings({ restartApps: true });

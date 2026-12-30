@@ -252,7 +252,7 @@ describe("moving the memory", () => {
     expect(await fs.readFile(path.join(to, "memory", "ideas.md"), "utf8")).toMatch(/Before[\s\S]*After|After[\s\S]*Before/);
     expect(await there(from)).toBe(false);
     expect(await there(inHome("move.json"))).toBe(false);
-    // And back, over the empty folder of before
+    // And back again, into an empty folder that already exists
     await fs.mkdir(from);
     await moveMemory(to, from, { rename });
     expect((await call("orient")).error).toBe(false);

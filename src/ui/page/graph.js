@@ -19,7 +19,7 @@ function renderModes() {
   lg.textContent = "";
   lg.setAttribute("role", "group");
   lg.setAttribute("aria-label", L.legendLabel);
-  // The list has its own sections, all always there
+  // The list needs no legend: it shows every kind in its own section
   if (mode === "list") return;
   var kinds = mode === "timeline"
     ? ["decision", "idea", "todo", "fact"].filter(function (k) { return H && H.some(function (e) { return e.kind === k; }); })
@@ -38,7 +38,8 @@ function renderModes() {
   });
 }
 
-// The page the graph closes in on, if any. A page outside the graph (index, log) leaves it whole
+// The page that "only nearby pages" is centered on, if any. For a page that is not in the graph (index,
+// log) the whole graph stays
 function focused() { return near && mode === "overview" && nodes[sel] ? sel : null; }
 function visible() {
   var center = focused();
@@ -55,9 +56,9 @@ function neighbours(id) {
   return out;
 }
 
-// New data restarts the graph's physics at full force: without a pin every click on the legend would
-// move all the points and turn them for seconds. The points already placed stay, only new ones find
-// their place; when most are new they all settle together. Freed when the graph is still
+// New data restarts the physics of the graph at full force, so every click on the legend would move all
+// the points for seconds. To avoid it, the points already placed are fixed and only the new ones move.
+// When most points are new, none is fixed. onEngineStop frees them again
 function pin(list) {
   var placed = list.filter(function (n) { return n.x !== undefined; });
   var keep = placed.length * 2 > list.length;
@@ -119,7 +120,7 @@ function renderGraph() {
   var shape = (focused() ? "near" : mode) + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
   if (shape === lastShape) {
     redraw();
-    // Back from the list or the settings: the view may still be zoomed on a fragment
+    // Back from the list or the settings, the view may still be zoomed on a few points
     if (modeChanged) setTimeout(function () { fit(mode === "overview" ? sel : null); }, 30);
     return;
   }
@@ -136,7 +137,8 @@ var lastShape = null;
 var inGraph = {};      // ids the graph shows right now
 var keyNav = false;    // the last input came from the keyboard, not the mouse
 
-// tallest: as it is for today, with the help, so the timeline leaves enough room for it
+// tallest: writes the longest caption, the one for today with the help text, so the timeline can leave
+// enough room for it
 function caption(tallest) {
   var s = mode === "overview" ? sel : null, all = O.nodes.length, q = document.getElementById("search").value.trim().toLowerCase();
   var n = mode === "list" ? O.nodes.filter(function (x) { return matches(x, q); }).length : visible().length;
@@ -243,14 +245,27 @@ function makeGraph(box) {
     .cooldownTime(4000)
     .maxZoom(4)
     .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); if (fitSoon) { fitSoon = false; fit(null); } });
-  // Pages with no links would drift to the edges: a pull to the middle keeps them in view, stronger
-  // for them than for linked pages, which their links already hold
-  var pulled = [];
-  function gravity(alpha) { pulled.forEach(function (n) { var k = (n.links ? 0.02 : 0.08) * alpha; n.vx -= n.x * k; n.vy -= n.y * k; }); }
-  gravity.initialize = function (list) { pulled = list; };
+  // Pull linked pages slightly to the center, so groups not linked to each other do not drift out of view
+  var linked = [], alone = [];
+  function gravity(alpha) { linked.forEach(function (n) { n.vx -= n.x * 0.02 * alpha; n.vy -= n.y * 0.02 * alpha; }); }
+  gravity.initialize = function (list) { linked = list.filter(function (n) { return n.links; }); };
   G.d3Force("gravity", gravity);
-  // Unlinked pages push each other less, so they gather near the rest instead of a wide ring
-  G.d3Force("charge").strength(function (n) { return n.links ? -90 : -30; });
+  // Pages without links go in rows below the graph, instead of being scattered around it.
+  // Sources come first, close together because their names are hidden. The other pages get space for the name
+  function rows() {
+    var x = linked.map(function (n) { return n.x; }), y = linked.map(function (n) { return n.y; });
+    var middle = x.length ? (Math.min.apply(null, x) + Math.max.apply(null, x)) / 2 : 0, top = y.length ? Math.max.apply(null, y) + 45 : 0;
+    alone.forEach(function (n) { n.vx = (middle + n.slot[0] - n.x) * 0.3; n.vy = (top + n.slot[1] - n.y) * 0.3; });
+  }
+  rows.initialize = function (list) {
+    alone = list.filter(function (n) { return !n.links; });
+    var raw = alone.filter(function (n) { return n.kind === "raw"; }), named = alone.filter(function (n) { return n.kind !== "raw"; });
+    var a = Math.ceil(Math.sqrt(raw.length * 2)), b = Math.ceil(Math.sqrt(named.length / 4)), left = -(a * 16 + b * 160) / 2;
+    raw.forEach(function (n, i) { n.slot = [left + i % a * 16, Math.floor(i / a) * 16]; });
+    named.forEach(function (n, i) { n.slot = [left + a * 16 + 10 + i % b * 160, Math.floor(i / b) * 16]; });
+  };
+  G.d3Force("rows", rows);
+  G.d3Force("charge").strength(function (n) { return n.links ? -90 : 0; });
   if (still) G.warmupTicks(200).cooldownTicks(0);
   // A new window size refits once it settles, so the view never stays cut off
   var settle = null;
@@ -258,7 +273,7 @@ function makeGraph(box) {
     if (!G || !box.clientWidth || (box.clientWidth === G.width() && box.clientHeight === G.height())) return;
     G.width(box.clientWidth).height(box.clientHeight);
     clearTimeout(settle);
-    // force-graph sleeps once still: without the nudge the canvas keeps the old picture
+    // force-graph stops drawing when nothing moves: without redraw() the canvas keeps the old picture
     settle = setTimeout(function () { fit(mode === "overview" ? sel : null); redraw(); }, 200);
   }).observe(box);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { colors = {}; redraw(); });
@@ -267,7 +282,7 @@ function makeGraph(box) {
   box.addEventListener("dblclick", function () { if (!hover) fit(null); });
 }
 
-// force-graph repaints on its own while things move; after a state change it needs a nudge
+// force-graph draws by itself only while points move. Setting an option again makes it draw once more
 function redraw() { if (G) G.linkColor(G.linkColor()); }
 
 function focusGraph(id) {

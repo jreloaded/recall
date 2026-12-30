@@ -11,7 +11,7 @@ import { FolderStore } from "../store/folder.js";
 import type { Dashboard } from "./dashboard.js";
 import { HOST, startHttp } from "./http.js";
 
-// store: only the tests change it, to break something. Throws when anything does not work
+// store: replaced only by the tests, to make a step fail. Throws when any step fails
 export async function trial(store: (dir: string) => Storage = (dir) => new FolderStore(dir)): Promise<void> {
   const { RECALL_HOME, RECALL_SETTINGS } = process.env;
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "recall-trial-"));

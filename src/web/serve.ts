@@ -47,35 +47,35 @@ export async function serveDashboard({ launch, target, exit, tick = 30000 }: Ser
     // Returns at once, so the request that asked for it still gets its answer
     restart: async () => void setTimeout(() => void restart(), 300),
   });
-  // The token is an old one on purpose: see running.ts
+  // Reuse the token of the previous dashboard, so a page left open keeps working
   const dashboard: Dashboard = { token: before?.token ?? randomBytes(24).toString("hex"), launch, updater, seen: () => void (quiet = 0), quit: () => end() };
 
   const open = (port: number) => startHttp(new FolderStore(activeFolder()), () => activeLang(), port, dashboard);
   const wanted = settings.port ?? before?.port ?? DEFAULT_PORT;
   let server: http.Server | null = null;
-  // The one of before may be letting go of the port right now
+  // The previous dashboard may still be closing and using the port: try for two seconds
   for (let i = 0; i < 8 && !server; i++) server = await open(wanted).catch(() => new Promise<null>((r) => setTimeout(() => r(null), 250)));
-  // Taken by something else: any free one will do
+  // Another program uses that port: take any free one
   const running = (server ??= await open(0));
   const me = { port: (running.address() as { port: number }).port, token: dashboard.token, pid: process.pid };
   await writeRunning(me);
 
-  // Counted in ticks and not with the clock: hours of sleep are not hours without a page
+  // Count ticks and not hours: while the computer sleeps there are no ticks, so sleep does not close Recall
   const timer = setInterval(async () => {
     const step = updater.state().step;
     if (step === "downloading" || step === "verifying" || step === "restarting") quiet = 0;
     const r = await readRunning();
-    // Another one took its place
+    // Another dashboard has replaced this one
     if (r && (r.port !== me.port || r.token !== me.token)) return end();
     if (++quiet >= QUIET_TICKS) await end();
   }, tick);
 
-  // Whoever asked still gets the answer: the port closes now, the process when that is gone
+  // Stop accepting requests now, and end the process when the open ones have got their answer
   async function end() {
     if (ending) return;
     ending = true;
     await idle();
-    // The files are being swapped: stopping halfway could leave no Recall at all
+    // An update is replacing the program file: stopping now could leave no Recall installed
     while (updater.state().step === "verifying") await new Promise((r) => setTimeout(r, 50));
     if (updater.state().step === "restarting") return;
     clearInterval(timer);
@@ -91,7 +91,7 @@ export async function serveDashboard({ launch, target, exit, tick = 30000 }: Ser
         await new Promise((r) => running.close(r));
         const next = await startOrGoBack(launch, target, updater.state().latest ?? "", { RECALL_UPDATED_FROM: VERSION, RECALL_UPDATE_UNDONE: undefined });
         if (!next) await showProblem(null, settings.lang ?? systemLang());
-        // The open page waits on the old address
+        // The open page is waiting on the old address, so open a new one
         else if (next.port !== me.port) openBrowser(urlOf(next));
       });
     } catch (e) {

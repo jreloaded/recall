@@ -28,7 +28,7 @@ await build({
   target: `node${process.versions.node.split(".")[0]}`,
   outfile: path.join(out, "recall.cjs"),
   logLevel: "warning",
-  // import.meta.url only serves the plain Node build, which finds its own script with it
+  // Only the plain Node build uses import.meta.url, to find its own script. Here it is empty, so no warning
   logOverride: { "empty-import-meta": "silent" },
 });
 
@@ -39,7 +39,7 @@ writeFileSync(config, JSON.stringify({
   output: path.join(out, "sea-prep.blob"),
   disableExperimentalSEAWarning: true,
   useCodeCache: false,
-  // src/computer/launcher.ts gives it to Recall.app
+  // The icon that src/computer/launcher.ts puts on Recall.app
   assets: mac ? { "mac.png": path.join(root, "assets", "mac.png") } : {},
 }));
 run(process.execPath, ["--experimental-sea-config", config]);

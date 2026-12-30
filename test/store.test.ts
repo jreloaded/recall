@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 describe("draft", () => {
-  // A memory in RAM, so the files can change behind the draft's back
+  // A memory in RAM, so the test can change the files after the draft has read them
   const inRam = (m: Map<string, string>): Files => ({
     label: "ram",
     list: async () => [...m.keys()],
@@ -226,7 +226,7 @@ describe("saving with others", () => {
   it("files that the list does not show are not taken for missing", async () => {
     await initIfEmpty(new Kb(new FolderStore(root)), "en");
     const log = await get("log.md");
-    // A link, or Log.md on a disk that does not mind the case: there, and not in the list
+    // A file that exists but is not in the list: a link, or Log.md on a disk that ignores upper and lower case
     class Hides extends FolderStore {
       save<T>(fn: (draft: Draft) => Promise<T>): Promise<T> {
         return super.save((d) => {
@@ -272,7 +272,7 @@ describe("saving with others", () => {
     expect(k).toMatchObject({ path: "a.md", text: "start\n" });
     await dropKept(k.id);
     expect(await kept(root)).toEqual([]);
-    // Nothing is stuck
+    // The next save works normally
     await add("next");
     expect(await get("b.md")).toBe("start\nnext\n");
   });

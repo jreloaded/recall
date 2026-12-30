@@ -14,7 +14,7 @@ export async function logError(op: string, e: unknown): Promise<void> {
   try {
     const cause = ((e as Error)?.cause ?? e) as Error & { code?: unknown };
     const code = typeof cause?.code === "string" ? cause.code : null;
-    // Recall said no on purpose: "Unknown page." and the like
+    // Errors that Recall throws on purpose, like "Unknown page.", are not logged
     if (!code && (cause.constructor === Error || cause instanceof ToolError)) return;
     // The stack starts with the message, which can quote a page
     const stack = String(cause.stack ?? "");
@@ -26,7 +26,7 @@ export async function logError(op: string, e: unknown): Promise<void> {
     const half = old.slice(old.length / 2);
     await fs.writeFile(file(), `${half.slice(half.indexOf("\n") + 1)}${line}\n`, { mode: 0o600 });
   } catch {
-    // Nowhere left to say it
+    // The log cannot be written either: nothing more to do
   }
 }
 

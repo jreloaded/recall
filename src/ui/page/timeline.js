@@ -1,7 +1,7 @@
 // ---------- timeline ----------
-// The line in the middle is what holds, one point per day with something saved. Above it leave the things
-// still open, up to today or back to the line once decided or done; below it the choices that were
-// dropped, on the day they were
+// The line in the middle has one point per day with something saved. Open ideas and to-dos branch off
+// above it: they reach today, or go back to the line when they are decided or done. Replaced and
+// rejected choices branch off below it, on the day they were dropped
 
 function entryId(e) { return e.path + "|" + e.date + "|" + e.text; }
 function topicName(id) { var t = O.topics.filter(function (x) { return x.name === id; })[0]; return id ? (t ? t.title : id) : L.kinds.memory; }
@@ -11,7 +11,8 @@ function longDay(d) { return new Date(d + "T12:00:00").toLocaleDateString(S.lang
 // Was the entry true at the end of that day?
 function holdsOn(e, day) { return e.date <= day && (!e.how || (e.end || e.date) > day); }
 
-// Where everything goes, in pixels; no page in here, so the tests can run it. Entries come oldest first
+// Computes all the positions, in pixels. It does not touch the page, so the tests can run it. list must
+// have the oldest entry first
 function timeLayout(list, today, width, height) {
   var LEFT = 64, RIGHT = Math.min(370, Math.max(180, width * .34)), STEP = 52, UP = 25, DOWN = 46, label = Math.min(290, RIGHT - 44);
   // Only days when something happened, as far apart as possible: empty weeks would take most of the room
@@ -19,8 +20,8 @@ function timeLayout(list, today, width, height) {
   list.forEach(function (e) { [e.date, e.end].forEach(function (d) { if (d && dates.indexOf(d) < 0) dates.push(d); }); });
   dates.sort();
   var n = dates.length - 1, step = n ? Math.max(STEP, (width - LEFT - RIGHT) / n) : 0, most = Math.max(3, Math.floor((height - 100) * .4 / DOWN));
-  // From today back. Dropped choices close in time go one under the other; when they would get too deep
-  // the older days move further left, where the rows start again from the top
+  // Go from today back in time. Dropped choices close in time are stacked one under the other. When a
+  // stack gets too tall, the older days move further left and a new stack starts from the top
   var past = 0, deep = 0, edge = 0, at = {};
   dates.slice().reverse().forEach(function (d, i) {
     var here = list.filter(function (e) { return (e.how === "replaced" || e.how === "rejected") && (e.end || e.date) === d; }).length;
@@ -44,14 +45,14 @@ function timeLayout(list, today, width, height) {
     else if (e.how) back.push({ x: Math.min(from, to - 44), end: to, items: [e], back: true });
     else if (e.kind === "idea" || e.kind === "todo") open.push({ x: from, end: now, items: [e], open: true });
   });
-  // Newest nearest to the line and each older one outside those it overlaps, so a branch on its way out
-  // never runs through the text of another. The ones that come back stay low, under the open ones
+  // The newest branch is the nearest to the line, and each older one goes outside those it overlaps, so
+  // no branch crosses the text of another. Branches that go back to the line stay closer than open ones
   function pack(all) {
     var rows = 0, done = [];
     all.sort(function (a, b) { return !!a.open - !!b.open || b.x - a.x; }).forEach(function (b) {
       b.row = 0;
       var near = done.filter(function (o) { return o.x <= b.end + 10 && b.x <= o.end + 10; });
-      // One that comes back has no text to protect: the lowest free row will do
+      // A branch that goes back to the line has no text, so it can take the first free row
       if (b.back) while (near.some(function (o) { return o.row === b.row; })) b.row++;
       else near.forEach(function (o) { b.row = Math.max(b.row, o.row + 1); });
       done.push(b);
@@ -76,7 +77,7 @@ function timeLayout(list, today, width, height) {
   return { start: days[0].x - 48, width: total, height: full, mid: mid, now: now, label: label, days: days, up: open.concat(back), down: down };
 }
 
-// The day closest to a point of the dates, which are not all as far apart
+// The day closest to a position on the date axis, where the days are not evenly spaced
 function nearestDay(days, x) {
   return days.reduce(function (best, d, i) { return Math.abs(d.x - x) < Math.abs(days[best].x - x) ? i : best; }, 0);
 }
@@ -183,7 +184,7 @@ function renderTime() {
     if (n > 1) g.append(svg("text", { "class": "count", x: d.x, y: t.mid + 4.2 }, [String(n)]));
     marks.append(live(g, "day|" + d.date, d.x, longDay(d.date), d.items));
   });
-  // What comes after the day of the cursor fades
+  // Fades everything after the selected day
   var veil = svg("rect", { "class": "veil", y: 0, height: t.height }), cursor = svg("path", { "class": "cursor" });
   plot.insertBefore(svg("svg", { width: t.width, height: t.height }, [lines, marks, veil, cursor]), plot.firstChild);
   if (t.up.length) plot.appendChild(el("div", { className: "zone", style: "top:2px" }, [el("span", { text: L.above })]));
@@ -202,7 +203,7 @@ function renderTime() {
     flag.textContent = asOf ? dayName(asOf) : L.today;
     flag.style.left = d.x + "px";
     cursor.setAttribute("d", asOf ? "M" + d.x + " 0V" + t.height : "");
-    // Past the point of that day and the choices dropped on it
+    // The fade starts after the point of that day and the choices dropped on it
     veil.setAttribute("x", d.x + 31);
     veil.setAttribute("width", asOf ? t.width - d.x : 0);
     [].forEach.call(plot.querySelectorAll(".leaf"), function (x) { x.classList.toggle("later", !!asOf && x.getAttribute("data-day") > asOf); });
@@ -238,7 +239,7 @@ function renderTime() {
 var backToToday = null;
 function timeMarks() { return [].slice.call(document.querySelectorAll("#time .ev")).sort(function (a, b) { return a.at - b.at; }); }
 
-// A mark in short, next to it
+// Shows a short text next to a mark
 function showTip(g, title, items) {
   var tip = document.getElementById("tip"), stage = document.getElementById("stage"), most = items.length > 1 ? 80 : 220;
   tip.textContent = "";
@@ -319,7 +320,7 @@ new ResizeObserver(function () {
   clearTimeout(timeSettle);
   timeSettle = setTimeout(function () {
     var box = document.getElementById("time");
-    // Opening it counts as a change of size too, and drawing again would cut the lines while they grow
+    // Opening the timeline counts as a change of size too. Drawing again would stop the animation of the lines
     if (mode !== "timeline" || !H || !box.clientWidth || timeSize === box.clientWidth + "x" + box.clientHeight) return;
     timeTop = null; // another height, so the thick line goes back to the middle
     renderTime();

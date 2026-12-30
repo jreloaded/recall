@@ -109,7 +109,7 @@ export function entryDate(line: string): string | null {
   return parseEntry(line)?.date ?? null;
 }
 
-// The two halves of the entry format: nobody else writes or reads one
+// The only two functions that write and read the format of an entry
 export function formatEntry(day: string, text: string): string {
   return `- **${day}**: ${text}`;
 }

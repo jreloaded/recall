@@ -51,7 +51,7 @@ function lostPage() {
   ];
 }
 
-// What the person has to do once, on top of the dashboard and of the settings
+// Notices about things the user has to do once, shown above the dashboard and the settings
 function notices() {
   function one(text, buttons) { return el("div", { className: "notice", role: "status" }, [el("p", { text: text }), el("div", { className: "row-actions" }, buttons)]); }
   function away(patch) {
@@ -67,7 +67,7 @@ function notices() {
   ].filter(Boolean);
 }
 
-// want: "find" or "new" when the memory is lost, and there is nothing to move
+// want: "find" or "new" when the memory is lost, so there is nothing to move
 function changer(close, want) {
   var wrap = el("div");
   var label = want === "find" ? L.folder : L.newFolder;

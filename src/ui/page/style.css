@@ -1,4 +1,4 @@
-  /* The colors of each theme. A theme works on the whole page and on the small samples in the settings */
+  /* The colors of each theme, used by the whole page and by the theme previews in the settings */
   :root, [data-look=light] {
     color-scheme:light; --num:inherit; --trunk:#8a8f8c;
     --bg:#ffffff; --side:#f5f6f5; --hover:#eceeed; --line:#e2e4e3; --ink:#1f2321; --soft:#646a67;
@@ -8,7 +8,7 @@
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-look]) {
-      /* the colors of dark */
+      /* dashboard-page.ts copies the dark theme colors here */
     }
   }
   [data-look=dark] {
@@ -85,12 +85,12 @@
   #toast.show.act { pointer-events:auto; display:flex; align-items:center; gap:14px; }
   #toast button { font:inherit; font-weight:600; color:inherit; background:none; border:1px solid currentColor; border-radius:6px; padding:3px 10px; cursor:pointer; }
   .hidden { display:none !important; }
-  /* The way out of the settings: arrow and title in one row, with the version below the sections */
+  /* The button to leave the settings: arrow and title in one row. The version is below the sections */
   .back { display:flex; align-items:center; gap:10px; width:100%; text-align:left; font:inherit; font-size:17px; font-weight:650; color:var(--ink); background:none; border:0; border-radius:6px; padding:7px 10px; margin:0 0 14px; cursor:pointer; }
   .back svg { flex:none; }
   .back:not(.hidden) ~ .brand { order:1; margin-top:auto; padding:18px 10px 0; }
   .back:hover { background:var(--hover); }
-  /* Things to do once, above everything until they are done */
+  /* Notices about things to do once: they stay at the top until done */
   .notice { display:flex; align-items:center; gap:8px 20px; padding:10px 16px; background:var(--accent-soft); border-bottom:1px solid var(--line); font-size:14px; }
   .notice p { flex:1; margin:0; max-width:90ch; overflow-wrap:anywhere; text-wrap:pretty; }
   .notice .row-actions { flex:none; }
@@ -107,7 +107,7 @@
   .results [role=option]:hover, .results .on { background:var(--hover); }
   .results p { color:var(--soft); cursor:default; }
   #dash > header .ver { color:var(--soft); font-size:13px; margin-left:-8px; white-space:nowrap; }
-  /* What updates have to say, always next to the version number */
+  /* Messages about updates, always next to the version number */
   #upd { display:flex; align-items:center; gap:6px 10px; min-width:0; font-size:13px; line-height:1.35; outline:none; }
   #upd > * { flex:none; animation:upd-in .25s ease-out; }
   #upd .say { flex:0 1 auto; min-width:0; max-width:68ch; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; text-wrap:pretty; }
@@ -117,7 +117,7 @@
   #upd .btn { font-size:13px; padding:2px 10px; }
   #upd .dot { width:8px; height:8px; margin-right:-4px; border-radius:50%; background:var(--accent); }
   .brand #upd { grid-column:1 / -1; flex-wrap:wrap; margin-top:10px; }
-  /* The window that asks before an update, then follows it. The line is the one of the timeline */
+  /* The window that asks before an update and then shows its progress, with a line like the timeline's */
   #upd-ask { width:min(420px, calc(100% - 32px)); padding:22px 24px 20px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); box-shadow:var(--shadow); outline:none; }
   #upd-ask[open] { animation:upd-up .22s cubic-bezier(.2,.8,.2,1); }
   #upd-ask::backdrop { background:rgba(10,14,12,.42); }
@@ -248,7 +248,7 @@
   .bottom select { font-size:13px; padding-top:5px; padding-bottom:5px; max-width:220px; }
   .caption strong { color:var(--ink); }
   .caption .linkish { pointer-events:auto; }
-  /* The lines grow from the past to today, once */
+  /* When the timeline opens, its lines are drawn once from the past to today */
   @media (prefers-reduced-motion: no-preference) {
     .draw .way { stroke-dasharray:1; animation:grow .7s calc(var(--at) * .6s) ease-out backwards; }
     .draw .trunk { animation-duration:.9s; animation-timing-function:linear; }
@@ -296,7 +296,7 @@
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   /* Settings sit at the bottom of the left column; on narrow windows, where that column ends the page, in the header */
   #dash > header .gear { display:none; padding:6px 8px; }
-  /* Nexus, saved as retro: the graph and the timeline sit in an old monitor, the rest stays plain to read */
+  /* The Nexus theme, called "retro" in the settings file: only the graph and the timeline look like an old monitor */
   [data-look=retro] .cols { background:var(--side); }
   [data-look=retro] .col { border-color:transparent; }
   [data-look=retro] .stage { margin:12px 0; border:9px solid #0b0703; border-radius:30px; outline:1px solid var(--line); background:var(--bg); box-shadow:inset 0 0 70px rgba(255,150,50,.13); }
@@ -305,7 +305,7 @@
   [data-look=retro] .top { left:22px; right:22px; top:12px; }
   [data-look=retro] .bottom { left:22px; bottom:18px; }
   [data-look=retro] .fit { right:22px; bottom:18px; }
-  /* Squared like the paper of an old plotter, with lines that shine */
+  /* A grid like plotter paper, with glowing lines */
   [data-look=retro] .plot { background:linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 24px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 100%; --grid:rgba(255,184,101,.05); }
   [data-look=retro] .time .way { filter:drop-shadow(0 0 3px rgba(255,170,80,.55)); }
   [data-look=retro] :is(.btn, .modes, .search input) { border-radius:12px; }
@@ -325,6 +325,8 @@
     .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }
     .fit { top:8px; bottom:auto; }
+    [data-look=retro] .top { right:150px; }
+    [data-look=retro] .fit { top:12px; bottom:auto; }
     .bottom { right:14px; }
   }
   @media (max-width: 720px) {

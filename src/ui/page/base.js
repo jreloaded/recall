@@ -1,7 +1,7 @@
 var fromHash = (location.hash.match(/t=([0-9a-f]+)/) || [])[1];
 var token = fromHash || localStorage.getItem("recall-token") || "";
-// Only a fresh token is taken out of the address: #settings must survive a reload
-// Kept after the browser is closed: the address is the same every time, so a bookmark works
+// Clear the address only when it has a token in it, so #settings survives a reload.
+// The token stays saved after the browser is closed: the address never changes, so a bookmark works
 if (fromHash) { localStorage.setItem("recall-token", token); history.replaceState(null, "", location.pathname); }
 var S = null;
 var L = T.en;
@@ -42,7 +42,7 @@ function toast(text, bad, action) {
   toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, Math.max(action ? 12000 : bad ? 9000 : 6000, text.length * 60));
 }
 
-// Recall ended, with the button or by itself: the page says so, and starts again when Recall does
+// Recall has ended, with the button or by itself: tell the user, and reload the page when it is back
 var closedTimer = 0;
 function isThere() { return fetch("/api/ping", { headers: { "x-recall-token": token } }); }
 function comeBack() { isThere().then(function () { location.reload(); }, function () {}); }
@@ -54,14 +54,14 @@ function showClosed() {
   document.getElementById("closed-text").textContent = L.closedText(L.whereOpen[/^Win/.test(p) ? "win" : /^Mac/.test(p) ? "mac" : "other"]);
   document.getElementById("closed").showModal();
 }
-// Nothing to go back to under it
+// Esc must not close this window: the page under it does nothing while Recall is closed
 document.getElementById("closed").addEventListener("cancel", function (e) { e.preventDefault(); });
-// Browsers let a second Esc through
+// Browsers close it anyway at the second Esc, so open it again
 document.getElementById("closed").addEventListener("close", function () { this.showModal(); });
 
 function quit() {
   [].forEach.call(document.querySelectorAll(".quit"), function (b) { b.disabled = true; b.querySelector("span").textContent = L.quitting; });
-  // It answers when what it was doing is done
+  // The answer arrives when Recall has finished what it was doing
   api("POST", "/api/quit").then(showClosed, function (e) { quitLabels(); if (!e.closed) toast(e.message, true); });
 }
 function quitLabels() {
@@ -88,7 +88,7 @@ function api(method, path, data) {
   }, function () {
     var e = new Error(L.closed);
     e.closed = true;
-    // One lost request is not the end: ask again before saying it
+    // One failed request does not mean that Recall is closed: check before saying so
     isThere().catch(showClosed);
     throw e;
   });

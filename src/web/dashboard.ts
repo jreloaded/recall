@@ -35,7 +35,7 @@ export interface Dashboard {
   claudeCli?: ((args: string[]) => Promise<unknown>) | null;
   // Only the dashboard started by a person has these: tests do not
   updater?: Updater;
-  // A page is there
+  // Called at every request from an open page, so Recall does not close while someone uses it
   seen?: () => void;
   // Ends the dashboard, once what it is doing is done
   quit?: () => Promise<void>;
@@ -165,7 +165,8 @@ async function claudeCode(d: Dashboard, connect: boolean): Promise<string> {
   }
 }
 
-// The folder of before the last move, when a memory is there again: an app connected to it saved there
+// The folder used before the last move, when there is a memory in it again: an app still connected to it
+// has saved there
 const oldFolder = async (s: Settings) => (s.oldKb && s.oldKb !== s.kb && (await inspectFolder(s.oldKb)) === "memory" ? s.oldKb : null);
 
 // Opens the memory folder in the file manager. Only ever the saved folder, never a path from the
@@ -237,7 +238,8 @@ async function dismiss(rel: unknown, ok: unknown) {
 
 async function dismissIn(kb: Kb, lang: Lang, rel: unknown, ok: unknown) {
   const p = await known(kb, rel);
-  // Only problems that carry an ok token can be dismissed: without this, undefined would match the others
+  // Only problems with an ok value can be dismissed. Without this check, a missing value would match the
+  // problems that have none
   if (typeof ok !== "string" || !ok) throw new Error("That problem is not on this page.");
   if (!p.hasFrontmatter || p.frontmatterError) throw new Error("Fix the page's header first: it is not valid.");
   const issue = (await lintIssues(kb, { lang })).issues.find((i) => i.path === p.path && i.ok === ok);

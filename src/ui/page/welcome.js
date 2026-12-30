@@ -21,9 +21,9 @@ function welcome() {
               ((r[a.id] || "").indexOf("error") === 0 ? failed : names).push(a.name);
             }, function () { failed.push(a.name); });
           });
-        }, Promise.resolve()).then(function () { toast(L.done(names, failed), failed.length > 0); });
+        // Reload the state before the message, or it would still be in the old language
+        }, Promise.resolve()).then(load).then(function () { toast(L.done(names, failed), failed.length > 0); });
       })
-      .then(function () { return load(); })
       .catch(function (e) { busy(go, false); toast(e.message, true); });
   });
   var where = el("div", { className: "item stack" }, [

@@ -35,14 +35,15 @@ export const urlOf = (r: Running) => `http://${HOST}:${r.port}/#t=${r.token}`;
 const ask = (r: Running, method: string, path: string, ms: number) =>
   fetch(`http://${HOST}:${r.port}${path}`, { method, headers: { "x-recall-token": r.token }, signal: AbortSignal.timeout(ms) }).catch(() => null);
 
-// The version of the dashboard that answers there, or null. Up to 0.12.0 it does not know the question
+// The version of the dashboard at that address, or null. Versions up to 0.12.0 have no /api/ping, so
+// they give null too
 export async function ping(r: Running): Promise<string | null> {
   const res = await ask(r, "GET", "/api/ping", 3000);
   const j = res?.ok ? ((await res.json().catch(() => null)) as { version?: string } | null) : null;
   return j?.version ?? null;
 }
 
-// False when it is still there: it finishes what it is doing first, and moving a memory can take minutes
+// Returns false when it is still running: it finishes its work first, and moving a memory takes minutes
 export async function quit(r: Running): Promise<boolean> {
   if (!(await ask(r, "POST", "/api/quit", 10000))?.ok) return !(await ping(r));
   for (let i = 0; i < 50 && (await ping(r)); i++) await sleep(100);
@@ -51,7 +52,7 @@ export async function quit(r: Running): Promise<boolean> {
 
 // Null when it does not answer in time. A slow disk with an antivirus needs a while the first time
 export async function start(launch: Launch, env: NodeJS.ProcessEnv = {}, wait = 30000): Promise<Running | null> {
-  // In the home folder, so it does not hold the one it was opened from (a USB stick, Downloads)
+  // Run it in the home folder, or it would keep in use the folder it was opened from (a USB stick, Downloads)
   const child = spawn(launch.command, [...launch.args, "dashboard", "--foreground"], { cwd: os.homedir(), detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ...env } });
   let gone = false;
   child.on("error", () => (gone = true)).on("exit", () => (gone = true));
@@ -64,7 +65,7 @@ export async function start(launch: Launch, env: NodeJS.ProcessEnv = {}, wait = 
   return null;
 }
 
-// target: the installed file, null when Recall does not update itself. version: the one that starts now
+// target: the installed file, null when Recall does not update itself. version: the one being started
 export async function startOrGoBack(launch: Launch, target: string | null, version: string, env: NodeJS.ProcessEnv = {}): Promise<Running | null> {
   const r = await start(launch, env);
   if (!target) return r;

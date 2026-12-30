@@ -49,12 +49,12 @@ async function realOf(p: string): Promise<string> {
 }
 
 export interface MoveOptions {
-  // Only the tests change these: to play another disk, and to stop or change something halfway
+  // Used only by the tests, to simulate another disk and to stop or change something during a move
   rename?: (from: string, to: string) => Promise<void>;
   step?: (name: string) => unknown;
 }
 
-// Says that a move is going on, and to where, for whoever comes after one that died
+// Records the move in progress, so the next process can finish it or undo it if this one dies
 const moveFile = () => inHome("move.json");
 const copyOf = (to: string) => `${to}.recall-moving`;
 
@@ -89,10 +89,10 @@ export async function moveMemory(from: string, to: string, { rename = fs.rename,
       try {
         await rename(src, dst);
       } catch {
-        // Another disk, or a folder that some program holds
+        // The rename fails on another disk, or when a program is using the folder: copy the files instead
         copied = true;
         await recover(src);
-        // The second round finds nothing to do, unless somebody is writing in the folder
+        // Repeat until there is nothing left to copy: files can change during the copy
         for (let n = 0; await mirror(src, tmp); n++) {
           if (n === 5) throw new Error("The files in the memory keep changing. Close the programs that use them and try again.");
           await step("copied");
@@ -102,14 +102,14 @@ export async function moveMemory(from: string, to: string, { rename = fs.rename,
         await fs.rename(tmp, dst);
       }
       await step("moved");
-      // A memory that was here before may have left a note about its last save
+      // If another memory was in this folder before, its undo note may still exist: clear it
       await pauseReads(dst);
       await recover(dst);
       await writeSettings({ kb: dst, oldKb: src });
     } catch (e) {
       if (copied) await fs.rename(dst, tmp).catch(() => undefined);
       await repairMove().catch(() => undefined);
-      // Too late to stay: the folder had moved and only the settings were missing
+      // If only saving the settings had failed, repairMove has finished the move: report it as done
       const arrived = await loadSettings().then((s) => s.kb === dst, () => false);
       const code = arrived ? null : ((e as NodeJS.ErrnoException).code ?? "");
       if (code === "ENOSPC") throw new Error("There is not enough space on that disk. The memory stays where it was.", { cause: e });
@@ -131,12 +131,12 @@ export async function repairMove(): Promise<void> {
   try {
     move = JSON.parse(raw);
   } catch {
-    // Died while writing the note: nothing had moved yet
+    // The process died while writing the note, so nothing had moved yet
   }
   if (move && (await loadSettings()).kb !== move.to) {
     if ((await inspectFolder(move.from)) === "memory") await fs.rm(copyOf(move.to), { recursive: true, force: true });
     else if ((await inspectFolder(move.to)) === "memory") await writeSettings({ kb: move.to, oldKb: move.from });
-    // Neither is there: a disk that comes back later
+    // Neither folder is there, maybe because a disk is not connected: keep the note and try again later
     else return;
   }
   await fs.rm(moveFile(), { force: true });
@@ -182,7 +182,7 @@ async function mirror(src: string, dst: string): Promise<number> {
   return touched;
 }
 
-// The original is deleted right after, so the copy must be on the disk and not only on its way
+// The original is deleted right after, so wait until the copy is really written to the disk
 async function flush(file: string): Promise<void> {
   const h = await fs.open(file, "r+").catch(() => null);
   await h?.sync().catch(() => undefined);

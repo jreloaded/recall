@@ -163,7 +163,7 @@ export type Outcome = "added" | "updated" | "removed" | "absent";
 // Adds or replaces the "recall" entry (or removes it when launch is null), keeping everything else.
 // The first time it touches a file it keeps a copy next to it, ending in .before-recall
 export async function configure(app: App, launch: Launch | null): Promise<Outcome> {
-  // Next to the extension our entry would start Recall twice
+  // With the extension still installed, our entry would start Recall twice
   if (app.id === "claude-desktop" && (await hasExtension(app))) throw new Error("Recall is in Claude Desktop as an extension. Remove it there first, in Settings, Extensions.");
   const text = (await exists(app.file)) ? await fs.readFile(app.file, "utf8") : "";
   let next: string;

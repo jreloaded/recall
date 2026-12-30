@@ -89,14 +89,16 @@ export function extractLinks(text: string): string[] {
 }
 
 export class Kb {
-  // now: whose today it is. On this computer the clock, later the person's own time zone
+  // now: returns the current date. Here it is the clock of the computer; an online version could use the
+  // time zone of the user
   constructor(private storage: Storage, readonly now: () => Date = () => new Date(), private open?: Files) {}
 
   today(): string {
     return today(this.now());
   }
 
-  // Several reads that must agree with each other. Inside another view or save it is already so
+  // For several reads that must see the memory at the same moment. Inside another view or save, it uses
+  // the one already open
   view<T>(fn: (kb: Kb) => Promise<T>): Promise<T> {
     return this.open ? fn(this) : this.storage.view((files) => fn(new Kb(this.storage, this.now, files)));
   }

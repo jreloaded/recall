@@ -20,7 +20,7 @@ const OPEN: Record<Lang, (url: string) => string> = {
 const NOT_STARTED: Record<Lang, string> = { en: "Recall did not start.", it: "Recall non si è avviato." };
 
 export interface OpenOptions {
-  // Puts this Recall in its place and says how to start it. Called only when one has to start
+  // Installs this Recall and returns how to start it. Called only when no dashboard can be reused
   install: () => Promise<{ launch: Launch; target: string | null }>;
   // false when someone else shows the page
   browser: boolean;
@@ -28,7 +28,7 @@ export interface OpenOptions {
   resume: boolean;
 }
 
-// False when it could not: the reason is on a page and in the terminal
+// Returns false when Recall could not start: the reason is shown on a page and in the terminal
 export async function openRecall(o: OpenOptions): Promise<boolean> {
   let lang = systemLang();
   try {
@@ -65,11 +65,11 @@ async function findOrStart(install: OpenOptions["install"]): Promise<Running | n
   const r = await readRunning();
   const version = r && (await ping(r));
   if (r && version) {
-    // An older one leaves its place, unless it is in the middle of something long
+    // An older version is asked to quit. If it is busy with something long, keep using it
     if (!newer(VERSION, version) || !(await quit(r))) return r;
   }
   await adoptSettings();
-  // Before the first page: a move that died left the settings on a folder that is gone
+  // If a move was interrupted, the settings may point to a folder that is gone: fix it before opening
   await withLock(repairMove);
   const { launch, target } = await install();
   return startOrGoBack(launch, target, VERSION);

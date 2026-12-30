@@ -8,7 +8,7 @@ import type { Change } from "../memory/storage.js";
 import { inHome } from "./home.js";
 import { HELD, patient } from "./lock.js";
 
-// A page is no longer the one the operation read
+// Thrown when a page has changed since the operation read it
 export class Changed extends Error {}
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -63,7 +63,7 @@ function keyOf(root: string): string {
   try {
     real = realpathSync.native(root);
   } catch {
-    // The folder is away
+    // The folder is not there: use the path as it is written
   }
   return hash(process.platform === "linux" ? real : real.toLowerCase()).slice(0, 8);
 }
@@ -83,7 +83,7 @@ async function readNote(file: string): Promise<Note> {
   try {
     note = JSON.parse(raw);
   } catch {
-    // It is replaced in one go, so only a broken disk gets here. Nothing left to put back
+    // The note is always replaced as a whole, so only a broken disk can damage it. Nothing can be restored
     return { v: 1, n: 0 };
   }
   if (note.v !== 1) throw new ToolError("This memory was last saved by a newer Recall: update this one.");
@@ -107,8 +107,8 @@ export async function lastSave(file: string): Promise<{ n: number; open: boolean
   return { n, open: !!pages };
 }
 
-// An open save of no pages: who reads this folder waits for the lock, then looks again where the
-// memory is. recover ends it
+// Writes a note with a save in progress but no pages, so anyone who reads this folder waits for the
+// lock and then looks again for where the memory is. recover ends it
 export async function pauseReads(root: string): Promise<void> {
   const file = noteFile(root);
   const { n } = await readNote(file);
@@ -123,7 +123,7 @@ const tmpOf = (file: string) => `${file}.recall.tmp`;
 async function put(root: string, rel: string, text: string | null, expect: string | null, done?: () => void): Promise<void> {
   const file = path.join(root, rel);
   const tmp = tmpOf(file);
-  // The finally also covers a disk that fills up: what was written would take the room the undo needs
+  // The finally also runs when the disk is full: the temp file would take the space that the undo needs
   try {
     if (text !== null) {
       mkdirSync(path.dirname(file), { recursive: true });
@@ -141,7 +141,7 @@ async function put(root: string, rel: string, text: string | null, expect: strin
   }
 }
 
-// step: only the tests listen, to stop or change something at that point
+// step: used only by the tests, to stop or change something at that point
 export async function commit(root: string, changes: Change[], step: (name: string) => unknown = () => undefined): Promise<void> {
   for (const c of changes) {
     if (hashOrNull(await patient(() => textOf(root, c.rel))) !== hashOrNull(c.before)) throw new Changed(c.rel);
@@ -167,11 +167,11 @@ export async function commit(root: string, changes: Change[], step: (name: strin
   await step("done");
 }
 
-// A save that never ended, maybe of an app that is gone: put the old texts back
+// Puts the old texts back after a save that never ended, for example because its app was closed
 export async function recover(root: string): Promise<void> {
   const note = await readNote(noteFile(root));
   if (!note.pages) return;
-  // The folder can be on a disk that comes back: the note waits
+  // The folder may be on a disk that is not connected now: keep the note for later
   if (!existsSync(root)) throw new ToolError(`The memory is not in ${root}.`);
   await undo(root, note);
 }
@@ -181,12 +181,12 @@ async function undo(root: string, note: Note): Promise<string[]> {
   const odd: string[] = [];
   for (const p of note.pages!) {
     try {
-      // Left by a process that died while it was writing it
+      // The temp file of a process that died while writing it
       await patient(() => rmSync(tmpOf(path.join(root, p.rel)), { force: true })).catch(() => undefined);
       if ((await patient(() => textOf(root, p.rel))) === p.before) continue;
       await put(root, p.rel, p.before, p.after);
     } catch (e) {
-      // Not UTF-8 any more: a person did that too
+      // ToolError: the page is not UTF-8 any more, so someone changed it too
       if (!(e instanceof Changed || e instanceof ToolError)) throw e;
       odd.push(p.rel);
       keep(root, p.rel, p.before ?? "");

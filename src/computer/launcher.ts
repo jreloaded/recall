@@ -54,10 +54,12 @@ export async function addLauncher(exe: string, apps = appsDir(), platform: strin
   }
   if (platform === "darwin") {
     const app = path.join(apps, "Recall.app");
-    // It ends as soon as the page is open. On an error Recall shows its own page: no second message
+    // The command ends as soon as the page is open. "|| true" stops macOS from adding its own error
+    // message, because Recall already shows a page that explains the error
     // An app does not get the PATH of the terminal, and the claude command is often in one of these two
     const script = `do shell script "PATH=$PATH:/opt/homebrew/bin:/usr/local/bin " & quoted form of ${JSON.stringify(exe)} & " dashboard || true"`;
-    // The app of 0.12.0 opened Terminal and left no note, so it is made again
+    // The note says which script the app was made with. The app made by 0.12.0 opened Terminal and has no
+    // note, so it is replaced
     const note = path.join(here, "launcher.txt");
     if ((await fs.stat(app).catch(() => null)) && (await fs.readFile(note, "utf8").catch(() => "")) === script) return;
     const made = path.join(here, "Recall.app");

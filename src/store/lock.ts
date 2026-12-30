@@ -48,8 +48,8 @@ export function withLock<T>(fn: () => Promise<T>, wait = 30000): Promise<T> {
   return run;
 }
 
-// One start, or restart, of the dashboard at a time. Not the lock of the saves, which go on meanwhile.
-// Longer than an update that does not start and is undone
+// Lets one process at a time start or restart the dashboard. Saves use another lock, so they go on.
+// The wait is longer than it takes to undo an update that does not start
 export async function withStartLock<T>(fn: () => Promise<T>): Promise<T> {
   const db = await take("start.db", Date.now() + 90000, () => "Recall is already starting. Try again in a minute.");
   try {

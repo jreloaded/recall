@@ -19,7 +19,7 @@ var known = {};        // titles of pages the graph leaves out (index, log), lea
 var listBack = null;    // the list a page was opened from, for Back when the trail is empty
 var allTopics = false; // the topics list is open past the first five
 var trail = [];        // pages opened before this one in the panel, for Back
-var hidden = { journal: true }; // kinds the legend hides; the journal starts hidden, one lone point per day
+var hidden = { journal: true }; // kinds the legend hides; the journal starts hidden, because each day would add a point with no links
 var shownMode = null;  // the mode the graph last drew, to refit when it changes
 
 // Colors are read once per frame: the graph asks for them for every point
@@ -64,7 +64,7 @@ function renderDash() {
   document.getElementById("notices").replaceChildren.apply(document.getElementById("notices"), notices());
   if (!O) {
     loadOverview().then(renderDash).then(function () {
-      // What the person typed while the memory was loading
+      // If the user typed in the search while the memory was loading, search again now
       var input = document.getElementById("search");
       if (document.activeElement === input) input.dispatchEvent(new Event("input"));
     }).catch(function (e) { toast(e.message, true); });
@@ -106,7 +106,7 @@ function renderLeft() {
       document.querySelector("#left button.more").focus();
     } } }));
   }
-  // Claude first: shown only, its settings stay its own
+  // Claude Code first. It is only shown: Recall never edits its settings
   var apps = S.claude.concat(S.apps).filter(function (a) { return a.installed; });
   if (apps.length) {
     c.appendChild(el("h2", { text: L.appsUsing }));
@@ -116,7 +116,7 @@ function renderLeft() {
   }
 }
 
-// Which list the right column shows, marked in the left one
+// Marks, in the left column, the list that the right column is showing
 function markLeft() {
   [].forEach.call(document.querySelectorAll("#list button"), function (b) { b.setAttribute("aria-current", b.getAttribute("data-id") === sel ? "true" : "false"); });
   [].forEach.call(document.querySelectorAll("#left button.num"), function (b) { b.setAttribute("aria-current", rightView === "list:" + b.getAttribute("data-key") ? "true" : "false"); });
@@ -136,7 +136,7 @@ function renderRight() {
   markLeft();
   var c = document.getElementById("right");
   c.textContent = "";
-  // What needs fixing comes first; with nothing to fix, the quiet line goes below the changes
+  // Problems come first. When there are none, the line that says so goes below the recent changes
   var care = O.kept.map(function (k) {
     return el("div", { className: "issue" }, [
       el("div", null, [nodes[k.path] ? pageButton(k.path) : nameOf(k.path), L.keptNote]),
@@ -182,7 +182,7 @@ function keptDone(k) {
   api("POST", "/api/kept/done", { id: k.id }).then(loadOverview).then(renderDash).catch(function (e) { toast(e.message, true); });
 }
 
-// The text a page had before a save that met somebody else's change
+// Shows the old text of a page that someone else changed during a save
 function showKept(k) {
   rightView = "kept";
   markLeft();

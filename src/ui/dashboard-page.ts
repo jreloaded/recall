@@ -7,12 +7,13 @@ import { ICON, ICON_SMALL } from "../icon.js";
 import { CSS, HTML, JS } from "./page.gen.js";
 import { FORCE_GRAPH } from "./vendor/force-graph.js";
 
-// The colors of dark are written once and used twice: chosen by the person, or by the computer
+// The dark colors apply when the user picks the dark theme, and when the system is in dark mode.
+// They are written once in style.css and copied here for the second case
 const dark = /\[data-look=dark\] \{\n([\s\S]*?) {2}\}/.exec(CSS)![1];
 const parts: Record<string, string> = {
   icon: encodeURIComponent(ICON_SMALL),
   logo: ICON.replace("<svg ", '<svg class="logo" aria-hidden="true" '),
-  css: CSS.replace("      /* the colors of dark */\n", () => dark),
+  css: CSS.replace("      /* dashboard-page.ts copies the dark theme colors here */\n", () => dark),
   graph: FORCE_GRAPH.replace(/<\/script/gi, "<\\/script"),
   js: JS,
 };

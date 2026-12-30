@@ -1,4 +1,4 @@
-// What a person does with the dashboard, in a real browser: Chrome, or Edge, already on the computer
+// Uses the dashboard as a user would, in the Chrome or Edge installed on the computer
 import { promises as fs } from "node:fs";
 import type http from "node:http";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { serveDashboard } from "../src/web/serve.js";
 import { fakeUser } from "./fake-user.js";
 
 const browser: Browser | null = await chromium.launch({ channel: "chrome" }).catch(() => chromium.launch({ channel: "msedge" })).catch((e) => {
-  // On GitHub there is one: without it these tests would pass without looking at anything
+  // GitHub machines have a browser. If it does not start there, fail instead of skipping these tests
   if (process.env.CI) throw e;
   return null;
 });
@@ -32,7 +32,7 @@ describe.skipIf(!browser)("in the browser", () => {
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
   }
-  // As Recall opens it, with the token in the address
+  // Opens the page like Recall does, with the token in the address
   async function open() {
     await serve();
     const { port, token } = (await readRunning())!;
@@ -71,13 +71,15 @@ describe.skipIf(!browser)("in the browser", () => {
     await fs.mkdir(path.join(user.home, ".cursor"));
     await open();
     await page.fill("#folder", kb);
-    await page.selectOption("#lang", "it");
+    // Pick a language different from the one the page starts in, which is the language of the computer
+    const it = (await page.inputValue("#lang")) !== "it";
+    await page.selectOption("#lang", it ? "it" : "en");
     await page.getByRole("switch", { name: "Cursor" }).waitFor();
     await page.click(".welcome-go button");
-    await page.locator("#toast", { hasText: "Recall è collegato a Cursor" }).waitFor();
-    await page.locator("#modes button", { hasText: "Panoramica" }).waitFor();
+    await page.locator("#toast", { hasText: it ? "Recall è collegato a Cursor" : "Recall is connected to Cursor" }).waitFor();
+    await page.locator("#modes button", { hasText: it ? "Panoramica" : "Overview" }).waitFor();
     expect(page.url()).not.toContain("t=");
-    expect(await loadSettings()).toMatchObject({ kb, lang: "it" });
+    expect(await loadSettings()).toMatchObject({ kb, lang: it ? "it" : "en" });
     expect(await fs.readFile(path.join(kb, "index.md"), "utf8")).toContain("# ");
     expect(await fs.readFile(path.join(user.home, ".cursor", "mcp.json"), "utf8")).toContain("recall");
     expect(wrong).toEqual([]);
@@ -85,7 +87,7 @@ describe.skipIf(!browser)("in the browser", () => {
 
   it("finds a page, follows its links, and shows the memory in three ways", async () => {
     await trip();
-    // A big memory takes a moment, and a person does not wait to type
+    // Hold back the memory, to type in the search before it has loaded
     let go = () => {};
     const loaded = new Promise<void>((r) => (go = r));
     await page.route("**/api/overview", async (route) => { await loaded; await route.continue(); });
@@ -102,7 +104,7 @@ describe.skipIf(!browser)("in the browser", () => {
     await title.filter({ hasText: "Hotel in Naxos" }).waitFor();
     await page.locator("#right").getByRole("button", { name: "Back", exact: true }).click();
     await title.filter({ hasText: "Greece" }).waitFor();
-    // The graph is a drawing: something must be on it
+    // The graph is a canvas: check that something is drawn on it
     await page.waitForFunction(() => {
       const c = document.querySelector<HTMLCanvasElement>("#graph canvas");
       return c && c.width && c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v);
@@ -114,6 +116,38 @@ describe.skipIf(!browser)("in the browser", () => {
     await page.locator("#list button", { hasText: "Hotel in Naxos" }).click();
     await title.filter({ hasText: "Hotel in Naxos" }).waitFor();
     expect(wrong).toEqual([]);
+  });
+
+  it("keeps the pages without links together, below the others", async () => {
+    await trip();
+    await new FolderStore(kb).save(async (d) => {
+      for (let i = 0; i < 20; i++) await d.write(`raw/note-${i}.md`, `---\ntype: source\n---\n\n# Note ${i}\n`);
+      for (let i = 0; i < 12; i++) await d.write(`wiki/greece/greece-day-${i}.md`, `---\ntype: topic\n---\n\n# Day ${i}\n\nBack to [[greece]].\n`);
+    });
+    await open();
+    await page.locator("#graph canvas").waitFor();
+    // Wait for the graph to stop moving, which takes four seconds
+    await page.waitForTimeout(5000);
+    const box = (linked: boolean) => page.evaluate((linked) => {
+      const d = (globalThis as any).G.graphData().nodes.filter((n: any) => n.links > 0 === linked);
+      const x = d.map((n: any) => n.x), y = d.map((n: any) => n.y);
+      return { count: d.length, width: Math.max(...x) - Math.min(...x), top: Math.min(...y), bottom: Math.max(...y) };
+    }, linked);
+    const linked = await box(true), alone = await box(false);
+    expect([linked.count, alone.count]).toEqual([14, 20]);
+    expect(alone.top).toBeGreaterThan(linked.bottom);
+    expect(alone.width).toBeLessThan(250);
+    expect(alone.bottom - alone.top).toBeLessThan(150);
+    expect(wrong).toEqual([]);
+  });
+
+  it("leaves the graph in sight in a narrow window", async () => {
+    await trip();
+    await saveSettings({ theme: "retro" });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await open();
+    await page.locator("#fit").waitFor();
+    expect((await page.locator("#fit").boundingBox())!.height).toBeLessThan(50);
   });
 
   it("keeps the theme and the language after a reload", async () => {
@@ -140,16 +174,16 @@ describe.skipIf(!browser)("in the browser", () => {
     await open();
     await page.locator("#dash .quit").click();
     await page.locator("#closed", { hasText: "Recall is closed" }).waitFor();
-    // Esc must not leave the person on a page that does nothing
+    // Esc must not close the "Recall is closed" window, or the user is left on a page that does nothing
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    // Chrome closes the window at the second one, and the page opens it again
+    // Chrome closes it anyway at the second Esc, and the page opens it again
     await page.waitForTimeout(300);
     expect(await page.locator("#closed").isVisible()).toBe(true);
     await serve();
     await page.locator("#closed").waitFor({ state: "hidden" });
     await page.locator("#modes button", { hasText: "Overview" }).waitFor();
-    // Nobody answered while Recall was closed, and the browser writes that down
+    // While Recall was closed the page kept trying to reach it, and the browser logs those errors
     expect(wrong.filter((w) => !w.includes("ERR_CONNECTION_REFUSED"))).toEqual([]);
   });
 });

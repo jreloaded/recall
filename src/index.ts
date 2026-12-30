@@ -55,7 +55,7 @@ function byPerson(): boolean {
 
 async function main() {
   if (process.argv.includes("--version")) {
-    // An update asks the file it has just downloaded for its version: the moment to try it
+    // An update runs the downloaded file, still named .new, with --version. Test it on a fake memory too
     if (isSea() && process.execPath.endsWith(".new")) await trial();
     console.log(VERSION);
     return;

@@ -19,7 +19,7 @@ async function until(what: () => unknown, ms = 10000) {
 }
 
 const dead = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
-// Until its process is gone: on Windows it holds the folder it runs in
+// Wait until the process has ended: on Windows it keeps in use the folder it runs in
 async function stop() {
   const r = await readRunning();
   if (!r || r.pid === process.pid) return;
@@ -152,7 +152,7 @@ describe("the dashboard ends", () => {
       await wait(100);
     }
     expect(ended).toBe(0);
-    // Looking whether it is there does not keep it
+    // Checking that the dashboard is running does not keep it open
     for (const end = Date.now() + 10000; !ended && Date.now() < end; await wait(20)) await ping(r);
     expect(ended).toBe(1);
   });

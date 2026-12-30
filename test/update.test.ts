@@ -310,7 +310,8 @@ describe("launcher", () => {
     expect(desktopEntry("/recall", "/i.svg")).toContain("Terminal=false");
   });
 
-  // Windows always finds its own command. An error nobody listens to fails the whole run
+  // Not on Windows, which always finds its own command. If openBrowser does not handle the error, the
+  // whole test run fails
   it.runIf(process.platform !== "win32")("a computer with nothing to open the browser does not stop Recall", async () => {
     const { PATH } = process.env;
     process.env.PATH = dir;
@@ -357,7 +358,7 @@ describe("launcher", () => {
     await fs.writeFile(exe, `#!/bin/sh\necho "$@" > '${said}'\n`, { mode: 0o755 });
     execFileSync("open", ["-W", app]);
     expect((await fs.readFile(said, "utf8")).trim()).toBe("dashboard");
-    // The one of 0.12.0, which opened Terminal, leaves its place
+    // The app made by 0.12.0, which opened Terminal, is replaced
     await fs.rm(path.join(path.dirname(exe), "launcher.txt"));
     await addLauncher(exe, path.join(dir, "Applications"), "darwin", () => png);
     expect((await fs.stat(app)).birthtimeMs).not.toBe(made);

@@ -73,14 +73,16 @@ export class FolderStore implements Storage {
   // Takes no lock, so reading never waits for a save of another page: if one ended meanwhile, read again
   async view<T>(fn: (files: Files) => Promise<T>): Promise<T> {
     for (let i = 0; i < 20; i++) {
-      // Not there: maybe it is being moved right now, and the lock tells
+      // If the folder is not there, it may be moving right now: wait for the lock and look again
       const root = await this.where(false).catch(() => withLock(() => this.where(true)));
       const note = noteFile(root);
-      // Moved a moment ago: through a link, the name of its note cannot be worked out any more
+      // The folder has just been moved. The name of its note comes from the real path, which a link to a
+      // folder that is gone no longer gives: start again
       if (!existsSync(root)) continue;
       const before = await lastSave(note);
       if (before.open) {
-        // Being saved now, or left halfway: the lock tells which one
+        // Another process is saving, or died during a save. Wait for the lock, then undo the save if it never
+        // ended
         await withLock(async () => {
           const now = await this.where(true);
           await recover(now).catch((e) => {

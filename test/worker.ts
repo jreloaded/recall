@@ -23,10 +23,10 @@ async function insist(line: string) {
 
 async function main() {
   if (mode === "many") for (let i = 0; i < Number(b); i++) await insist(`${a}-${i}`);
-  // Dies without a goodbye, like an app that crashes
+  // Ends without cleaning up, like an app that crashes
   if (mode === "kill") await add((s) => s === a && process.kill(process.pid, "SIGKILL"), "killed");
   if (mode === "hold") await withLock(() => new Promise((r) => { console.log("held"); setTimeout(r, Number(a)); }));
-  // a: where to stop, or "end". b: the new folder. A third word: as if it were on another disk
+  // a: where to stop, or "end". b: the new folder. A third argument simulates another disk
   if (mode === "move") {
     const rename: MoveOptions["rename"] = process.argv[6] ? async () => { throw new Error("EXDEV"); } : fs.rename;
     await moveMemory(root, b, { rename, step: (s) => s === a && process.kill(process.pid, "SIGKILL") });

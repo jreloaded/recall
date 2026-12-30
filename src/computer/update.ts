@@ -99,7 +99,7 @@ export async function download(url: string, sha256: string, dest: string): Promi
   }
 }
 
-// What a Recall file says it is; null when it does not start
+// The version that a Recall file prints with --version; null when it does not start
 export function versionOf(exe: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(exe, ["--version"], { timeout: 15000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim() || null));
@@ -109,7 +109,7 @@ export function versionOf(exe: string): Promise<string | null> {
 // A new name every time: an older .old can still be in use by an AI app on Windows
 export const oldName = (target: string) => `${target}.${Date.now()}-${randomBytes(3).toString("hex")}.old`;
 
-// The version of before, kept until the dashboard of the new one answers
+// The previous version, kept until the dashboard of the new one answers
 export const previous = (target: string) => `${target}.previous`;
 
 // Puts file in place of target. A running exe cannot be overwritten on Windows, but it can be renamed
@@ -131,13 +131,13 @@ export async function cleanOld(dir: string): Promise<void> {
   await Promise.all(names.filter((n) => n.endsWith(".old")).map((n) => fs.rm(path.join(dir, n), { force: true }).catch(() => undefined)));
 }
 
-// The new version works: the one of before is only in the way now
+// The new version works: remove the previous one
 export async function settle(target: string): Promise<void> {
   await fs.rename(previous(target), oldName(target)).catch(() => undefined);
   await cleanOld(path.dirname(target));
 }
 
-// The new version does not start: back to the one of before. False when there is none
+// The new version does not start: put the previous one back. Returns false when there is none
 export async function goBack(target: string): Promise<boolean> {
   if (!(await fs.stat(previous(target)).catch(() => null))) return false;
   await swapIn(previous(target), target);
@@ -156,7 +156,7 @@ export interface UpdateState {
   // Last install failure only: a failed automatic check stays quiet
   error: { code: "broken" | "failed"; message: string } | null;
   updatedFrom: string | null;
-  // The version that did not start, when this one had to come back
+  // The version that did not start, when Recall had to go back to this one
   undone: string | null;
   // "Later" was pressed: Recall does not restart by itself when the page closes
   postponed: boolean;
@@ -270,7 +270,7 @@ export class Updater {
     this.postponed = true;
   }
 
-  // Marked before the wait, so a second call (two clicks, or two tabs) finds it taken
+  // Set the step before the wait, so a second call (two clicks, or two tabs) does nothing
   private async restart() {
     if (this.step === "restarting") return;
     this.step = "restarting";
