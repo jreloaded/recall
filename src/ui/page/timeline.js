@@ -11,6 +11,9 @@ function longDay(d) { return new Date(d + "T12:00:00").toLocaleDateString(S.lang
 // Was the entry true at the end of that day?
 function holdsOn(e, day) { return e.date <= day && (!e.how || (e.end || e.date) > day); }
 
+function isDropped(e) { return e.how === "replaced" || e.how === "rejected"; }
+function endNote(e) { return el("div", { className: "note", text: L.ended[e.how](e.end && dayName(e.end)) + (e.by ? " " + L.replacedBy + e.by : "") }); }
+
 // Computes all the positions, in pixels. It does not touch the page, so the tests can run it. list must
 // have the oldest entry first
 function timeLayout(list, today, width, height) {
@@ -109,11 +112,6 @@ function renderTime() {
   var box = document.getElementById("time");
   box.setAttribute("aria-label", L.timeLabel);
   hideTip();
-  if (!H) {
-    caption();
-    api("GET", "/api/history").then(function (h) { H = h; if (mode === "timeline") { renderModes(); renderGraph(); if (rightView === "time") showMoment(false); } }).catch(function (e) { toast(e.message, true); });
-    return;
-  }
   caption(true);
   var focus = box.contains(document.activeElement) && document.activeElement.getAttribute("data-id");
   box.textContent = "";
@@ -256,7 +254,6 @@ function hideTip() { document.getElementById("tip").className = "tip hidden"; }
 
 // What a mark holds: each entry, how it ended and what came before
 function showMoment(move) {
-  if (!H) return;
   if (sel) select(null);
   var items = H.filter(function (e) { return picked.indexOf(entryId(e)) >= 0; });
   // The memory of a past day starts from its newest entry
@@ -275,7 +272,7 @@ function showMoment(move) {
     var was = H.filter(function (o) { return o.path === e.path && o.by === e.text && o.end === e.date; })[0];
     return el("li", {}, [
       el("span", { className: "when", text: L.entryKind[e.kind] + ", " + dayName(e.date) + (one ? "" : ", " + topicName(e.topic)) }), e.text,
-      e.how ? el("div", { className: "note", text: L.ended[e.how](e.end && dayName(e.end)) + (e.by ? " " + L.replacedBy + e.by : "") }) : null,
+      e.how ? endNote(e) : null,
       was ? el("div", { className: "note", text: L.before + was.text }) : null
     ]);
   })));
@@ -321,7 +318,7 @@ new ResizeObserver(function () {
   timeSettle = setTimeout(function () {
     var box = document.getElementById("time");
     // Opening the timeline counts as a change of size too. Drawing again would stop the animation of the lines
-    if (mode !== "timeline" || !H || !box.clientWidth || timeSize === box.clientWidth + "x" + box.clientHeight) return;
+    if (mode !== "timeline" || !box.clientWidth || timeSize === box.clientWidth + "x" + box.clientHeight) return;
     timeTop = null; // another height, so the thick line goes back to the middle
     renderTime();
   }, 100);

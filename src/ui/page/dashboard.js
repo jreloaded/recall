@@ -9,7 +9,7 @@ var cursor = null;     // id the keyboard is on
 var hover = null;
 var started = false;   // the graph start option applies once per page load
 var rightView = "activity";
-var H = null;          // what /api/history returned; null after a reload, until the timeline asks again
+var H = null;          // what /api/history returned
 var picked = [];       // the entries open in the right column, with the mark they come from and its title
 var pickedMark = null;
 var pickedTitle = "";
@@ -42,9 +42,12 @@ function who(agent) { return agent === "dashboard" ? L.fromDash : agent === "hum
 function pageButton(id) { return el("button", { type: "button", className: "linkish", text: nameOf(id), on: { click: function () { select(id); } } }); }
 
 function loadOverview() {
-  return api("GET", "/api/overview").then(function (o) {
-    O = o;
-    H = null;
+  return Promise.all([api("GET", "/api/overview"), api("GET", "/api/history")]).then(function (r) {
+    O = r[0];
+    H = r[1];
+    var gone = {};
+    H.filter(isDropped).forEach(function (e) { gone[e.path] = (gone[e.path] || 0) + 1; });
+    O.nodes.forEach(function (n) { n.dropped = gone[n.id] || 0; });
     // Names for the activity and the panel, before the graph has placed anything
     O.nodes.forEach(function (n) { if (!nodes[n.id]) nodes[n.id] = { id: n.id, name: n.name, title: n.title }; });
     // Pages deleted since the last load stop being clickable
@@ -310,6 +313,13 @@ function showPanel(id, focus) {
       c.appendChild(el("h2", { text: r[0] }));
       c.appendChild(r[1].length ? el("div", { className: "links" }, r[1].map(pageButton)) : el("div", { className: "more", text: L.none }));
     });
+    var old = H.filter(function (e) { return e.path === id && isDropped(e); }).reverse();
+    if (old.length) {
+      c.appendChild(el("h2", { text: L.below }));
+      c.appendChild(el("ul", { className: "entries" }, old.map(function (e) {
+        return el("li", {}, [el("span", { className: "when", text: L.entryKind[e.kind] + ", " + dayName(e.date) }), e.text, endNote(e)]);
+      })));
+    }
     if (p.excerpt) c.appendChild(el("div", { className: "excerpt", text: p.excerpt }));
     if (had) title.focus();
     caption();

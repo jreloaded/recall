@@ -8,10 +8,10 @@ function renderModes() {
   document.getElementById("near-text").textContent = L.nearby;
   document.getElementById("near").checked = near;
   var menu = document.getElementById("about"), count = {};
-  menu.className = mode === "timeline" && H && H.length ? "" : "hidden";
+  menu.className = mode === "timeline" && H.length ? "" : "hidden";
   menu.setAttribute("aria-label", L.topic);
   menu.textContent = "";
-  (H || []).forEach(function (e) { count[e.topic || ""] = (count[e.topic || ""] || 0) + 1; });
+  H.forEach(function (e) { count[e.topic || ""] = (count[e.topic || ""] || 0) + 1; });
   if (about !== null && !count[about]) about = null;
   menu.appendChild(el("option", { value: "all", text: L.allTopics }));
   Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).forEach(function (k) { menu.appendChild(el("option", { value: "." + k, text: topicName(k) + " (" + count[k] + ")", selected: about === k })); });
@@ -22,7 +22,7 @@ function renderModes() {
   // The list needs no legend: it shows every kind in its own section
   if (mode === "list") return;
   var kinds = mode === "timeline"
-    ? ["decision", "idea", "todo", "fact"].filter(function (k) { return H && H.some(function (e) { return e.kind === k; }); })
+    ? ["decision", "idea", "todo", "fact"].filter(function (k) { return H.some(function (e) { return e.kind === k; }); })
     : ["memory", "wiki", "journal", "raw", "other"].filter(function (k) { return O.nodes.some(function (n) { return n.kind === k; }); });
   if (kinds.length && !kinds.some(function (k) { return !hidden[k]; })) hidden = {};
   kinds.forEach(function (k) {
@@ -58,11 +58,12 @@ function neighbours(id) {
 
 // New data restarts the physics of the graph at full force, so every click on the legend would move all
 // the points for seconds. To avoid it, the points already placed are fixed and only the new ones move.
-// When most points are new, none is fixed. onEngineStop frees them again
+// When most points are new, none is fixed. Points without links are never fixed, so they stay in one
+// group. onEngineStop frees them all again
 function pin(list) {
   var placed = list.filter(function (n) { return n.x !== undefined; });
   var keep = placed.length * 2 > list.length;
-  list.forEach(function (n) { n.fx = keep ? n.x : undefined; n.fy = keep ? n.y : undefined; });
+  list.forEach(function (n) { var stay = keep && !n.alone && !n.moves; n.fx = stay ? n.x : undefined; n.fy = stay ? n.y : undefined; });
 }
 
 function renderGraph() {
@@ -109,10 +110,20 @@ function renderGraph() {
   fitBtn.textContent = L.fit;
   var ids = {};
   shown.forEach(function (n) { ids[n.id] = true; });
-  // Reuse the node objects force-graph already placed, so nothing jumps when the data reloads
+  var links = O.edges.filter(function (e) { return ids[e[0]] && ids[e[1]]; }).map(function (e) { return { source: e[0], target: e[1] }; });
+  var tied = {};
+  links.forEach(function (l) { tied[l.source] = tied[l.target] = true; });
+  // Reuse the node objects force-graph already placed, so nothing jumps when the data reloads.
+  // alone: no links to the pages shown now. moves: that has just changed, so pin() lets the page find a new place
   var data = {
-    nodes: shown.map(function (n) { var o = nodes[n.id] || {}; Object.keys(n).forEach(function (k) { o[k] = n[k]; }); nodes[n.id] = o; return o; }),
-    links: O.edges.filter(function (e) { return ids[e[0]] && ids[e[1]]; }).map(function (e) { return { source: e[0], target: e[1] }; })
+    nodes: shown.map(function (n) {
+      var o = nodes[n.id] || {};
+      Object.keys(n).forEach(function (k) { o[k] = n[k]; });
+      o.moves = o.alone === !!tied[n.id];
+      o.alone = !tied[n.id];
+      return nodes[n.id] = o;
+    }),
+    links: links
   };
   if (!G) makeGraph(graph);
   pin(data.nodes);
@@ -144,8 +155,8 @@ function caption(tallest) {
   var n = mode === "list" ? O.nodes.filter(function (x) { return matches(x, q); }).length : visible().length;
   var c = document.getElementById("caption");
   if (mode === "timeline") {
-    c.textContent = H ? "" : L.loading;
-    if (!H || !H.length) return;
+    c.textContent = "";
+    if (!H.length) return;
     var past = tallest ? null : asOf, day = past || localDay(0), all = timeList(), now = all.filter(function (e) { return holdsOn(e, day); });
     c.appendChild(el("strong", { text: (past ? L.wasOn(longDay(past)) : L.isNow) + ":" }));
     c.appendChild(document.createTextNode(" " + L.holding(now.length, past ? now.filter(function (e) { return !holdsOn(e, localDay(0)); }).length : 0) + " "));
@@ -157,7 +168,7 @@ function caption(tallest) {
     : s ? (inGraph[s] ? L.showing.sel(nameOf(s), neighbours(s).length) : L.showing.out(nameOf(s)))
     : n === all ? L.showing.all(all) : L.showing.some(n, all);
   // How to read the graph, until a page is open
-  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: near ? L.nearbyHelp : L.graphHelp }));
+  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: near ? L.nearbyHelp : L.graphHelp(visible().some(function (x) { return x.kind === "raw" && x.links; }), visible().some(function (x) { return x.dropped; })) }));
 }
 
 // Long titles keep their start; imported sources named "Tool folder / part" keep the part that tells them apart
@@ -212,23 +223,69 @@ function drawLabels(ctx, scale) {
     boxes.push(b);
     ctx.strokeStyle = bg; ctx.lineWidth = 3 / scale; ctx.strokeText(text, x, n.y);
     ctx.fillStyle = ink; ctx.fillText(text, x, n.y);
+    if (n.dropped && n.struck) ctx.fillRect(x, n.y, tw, 1 / scale);
   });
 }
 
-function radius(n, scale) { return (4 + Math.sqrt(n.links || 0) * 2.4) * Math.max(0.6, Math.min(scale, 1.4)) / scale; }
+// Points keep almost the same size on screen at every zoom
+function px(scale) { return Math.max(0.6, Math.min(scale, 1.4)) / scale; }
+function radius(n, scale) { return (4 + Math.sqrt(n.links || 0) * 2.4) * px(scale); }
+
+// The sign the timeline gives to entries that no longer hold: a red branch that ends with a cross. One per
+// entry, three at most, on the left and below: the name of the page is on the right
+function drawDropped(n, ctx, scale) {
+  var count = Math.min(n.dropped, 3), r = radius(n, scale), u = px(scale);
+  function at(angle, far) { return [n.x + Math.cos(angle) * (r + far * u), n.y + Math.sin(angle) * (r + far * u)]; }
+  for (var i = 0; i < count; i++) {
+    var a = 2.3 + (i - (count - 1) / 2) * 0.8, from = at(a, 0), bend = at(a, 8), end = at(a + 0.3, 13), c = 2.8 * u;
+    ctx.beginPath();
+    ctx.moveTo(from[0], from[1]); ctx.quadraticCurveTo(bend[0], bend[1], end[0], end[1]);
+    ctx.moveTo(end[0] - c, end[1] - c); ctx.lineTo(end[0] + c, end[1] + c);
+    ctx.moveTo(end[0] + c, end[1] - c); ctx.lineTo(end[0] - c, end[1] + c);
+    ctx.lineCap = "round";
+    // A wider line in the color of the background first, to keep the branch apart from the links under it
+    ctx.strokeStyle = css("--bg"); ctx.lineWidth = 4.5 * u; ctx.stroke();
+    ctx.strokeStyle = css("--bad"); ctx.lineWidth = 1.8 * u; ctx.stroke();
+  }
+}
+
+function fromSource(l) { return l.target.kind === "raw"; }
+
+// An arrow from a source to the page made from it. The link itself goes the other way: the page cites the source
+function drawArrow(l, ctx, scale) {
+  var from = l.target, to = l.source, u = px(scale);
+  var start = radius(from, scale) + 1.5 * u, tip = Math.hypot(to.x - from.x, to.y - from.y) - radius(to, scale) - 1.5 * u, base = Math.max(start, tip - 4.5 * u);
+  if (tip <= start) return;
+  ctx.save();
+  // With the source as the origin and the page on the x axis
+  ctx.translate(from.x, from.y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+  ctx.strokeStyle = ctx.fillStyle = G.linkColor()(l);
+  ctx.lineWidth = G.linkWidth()(l) / scale;
+  ctx.beginPath(); ctx.moveTo(start, 0); ctx.lineTo(base, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(tip, 0); ctx.lineTo(base, 2.2 * u); ctx.lineTo(base, -2.2 * u); ctx.fill();
+  ctx.restore();
+}
 
 function makeGraph(box) {
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   G = ForceGraph()(box)
     .nodeId("id")
     .nodeLabel(null)
-    .linkColor(function (l) { var f = lit(); return !f ? css("--edge") : l.source.id === f || l.target.id === f ? css("--accent") : css("--edge-dim"); })
+    .linkColor(function (l) { var f = lit(); return !f ? css(fromSource(l) ? "--k-raw" : "--edge") : l.source.id === f || l.target.id === f ? css("--accent") : css("--edge-dim"); })
     .linkWidth(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? 1.6 : 1; })
+    .linkCanvasObjectMode(function (l) { return fromSource(l) ? "replace" : undefined; })
+    .linkCanvasObject(drawArrow)
     .nodeCanvasObject(function (n, ctx, scale) {
       var f = lit(), near = f ? neighbours(f).concat([f]) : null, dim = near && near.indexOf(n.id) < 0, r = radius(n, scale);
       ctx.globalAlpha = dim ? 0.35 : 1;
-      ctx.fillStyle = css("--k-" + n.kind);
-      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fill();
+      if (n.dropped) drawDropped(n, ctx, scale);
+      ctx.fillStyle = ctx.strokeStyle = css("--k-" + n.kind);
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
+      // Nothing in the page holds any more: an empty circle with a dashed edge
+      if (n.dropped && n.struck) {
+        ctx.fillStyle = css("--bg"); ctx.fill();
+        ctx.lineWidth = 1.6 * px(scale); ctx.setLineDash([3 * px(scale), 3 * px(scale)]); ctx.stroke(); ctx.setLineDash([]);
+      } else ctx.fill();
       if (n.id === sel || (n.id === cursor && n.id === f)) {
         ctx.strokeStyle = css("--ink"); ctx.lineWidth = 2 / scale;
         ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 / scale, 0, 2 * Math.PI); ctx.stroke();
@@ -245,27 +302,28 @@ function makeGraph(box) {
     .cooldownTime(4000)
     .maxZoom(4)
     .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); if (fitSoon) { fitSoon = false; fit(null); } });
-  // Pull linked pages slightly to the center, so groups not linked to each other do not drift out of view
+  // Pull linked pages slightly to the center, so groups not linked to each other do not drift out of view.
+  // Pull pages without links to a point next to them, so they stay in one group instead of all around
   var linked = [], alone = [];
-  function gravity(alpha) { linked.forEach(function (n) { n.vx -= n.x * 0.02 * alpha; n.vy -= n.y * 0.02 * alpha; }); }
-  gravity.initialize = function (list) { linked = list.filter(function (n) { return n.links; }); };
-  G.d3Force("gravity", gravity);
-  // Pages without links go in rows below the graph, instead of being scattered around it.
-  // Sources come first, close together because their names are hidden. The other pages get space for the name
-  function rows() {
-    var x = linked.map(function (n) { return n.x; }), y = linked.map(function (n) { return n.y; });
-    var middle = x.length ? (Math.min.apply(null, x) + Math.max.apply(null, x)) / 2 : 0, top = y.length ? Math.max.apply(null, y) + 45 : 0;
-    alone.forEach(function (n) { n.vx = (middle + n.slot[0] - n.x) * 0.3; n.vy = (top + n.slot[1] - n.y) * 0.3; });
+  function gather(alpha) {
+    var wide = box.clientWidth > box.clientHeight, axis = wide ? "x" : "y", size = linked.length || 1, middle = 0, spread = 0;
+    linked.forEach(function (n) { middle += n[axis] / size; });
+    linked.forEach(function (n) { spread += Math.pow(n[axis] - middle, 2) / size; });
+    var far = linked.length ? middle + 2 * Math.sqrt(spread) + 6 * Math.sqrt(alone.length) + 40 : 0;
+    linked.forEach(function (n) { n.vx -= n.x * 0.02 * alpha; n.vy -= n.y * 0.02 * alpha; });
+    alone.forEach(function (n) { n.vx += ((wide ? far : 0) - n.x) * 0.15 * alpha; n.vy += ((wide ? 0 : far) - n.y) * 0.15 * alpha; });
   }
-  rows.initialize = function (list) {
-    alone = list.filter(function (n) { return !n.links; });
-    var raw = alone.filter(function (n) { return n.kind === "raw"; }), named = alone.filter(function (n) { return n.kind !== "raw"; });
-    var a = Math.ceil(Math.sqrt(raw.length * 2)), b = Math.ceil(Math.sqrt(named.length / 4)), left = -(a * 16 + b * 160) / 2;
-    raw.forEach(function (n, i) { n.slot = [left + i % a * 16, Math.floor(i / a) * 16]; });
-    named.forEach(function (n, i) { n.slot = [left + a * 16 + 10 + i % b * 160, Math.floor(i / b) * 16]; });
+  gather.initialize = function (list) {
+    linked = list.filter(function (n) { return !n.alone; });
+    alone = list.filter(function (n) { return n.alone; });
   };
-  G.d3Force("rows", rows);
-  G.d3Force("charge").strength(function (n) { return n.links ? -90 : 0; });
+  G.d3Force("gather", gather);
+  // By default force-graph also shifts all the pages to keep their average in the center. When some pages are
+  // pinned, only the others would shift, further and further away
+  G.d3Force("center", null);
+  // Sources stay close to the pages made from them: far enough to see the arrow, and not one over the other
+  G.d3Force("charge").strength(function (n) { return n.alone ? -30 : n.kind === "raw" ? -60 : -90; });
+  G.d3Force("link").distance(function (l) { return fromSource(l) ? 5 + Math.sqrt(l.source.links) * 2.4 : 30; });
   if (still) G.warmupTicks(200).cooldownTicks(0);
   // A new window size refits once it settles, so the view never stays cut off
   var settle = null;

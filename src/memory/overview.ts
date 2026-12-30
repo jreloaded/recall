@@ -8,7 +8,7 @@ import { Options, isKnowledge, openEntries } from "./memory.js";
 import { Issue, lintIssues } from "./tools.js";
 
 export type PageKind = "memory" | "wiki" | "journal" | "raw" | "other";
-export interface Node { id: string; name: string; title: string; kind: PageKind; topic?: string; updated?: string; links: number }
+export interface Node { id: string; name: string; title: string; kind: PageKind; topic?: string; updated?: string; links: number; struck: boolean }
 export interface Change { date: string; agent: string; action: string; page?: string }
 export interface Overview {
   nodes: Node[];
@@ -53,6 +53,14 @@ export function titleOf(p: Page): string {
   const r = p.name.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/--/g, " / ").replace(/-/g, " ").trim();
   return r ? r[0].toUpperCase() + r.slice(1) : p.name;
 }
+
+// The pages this one links to: in its text, or as a source in its header. names comes from byName
+function linksOf(p: Page, names: Map<string, string>, paths: Set<string>): string[] {
+  const cited = [p.data.sources ?? []].flat().map(String).filter((x) => paths.has(x));
+  return [...new Set([...p.links.map((l) => names.get(l)), ...cited])].filter((x): x is string => !!x && x !== p.path);
+}
+
+const isStruck = (line: string) => /^\s*[-*]\s+~~/.test(line);
 
 function str(v: unknown): string | undefined {
   return v === undefined || v === null ? undefined : String(v);
@@ -149,17 +157,7 @@ async function overviewOf(kb: Kb, opts: Options): Promise<Overview> {
   const ids = new Set(graph.map((p) => p.path));
   const names = byName(pages);
 
-  const seen = new Set<string>();
-  const edges: Array<[string, string]> = [];
-  for (const p of graph) {
-    for (const l of p.links) {
-      const to = names.get(l);
-      const key = `${p.path}\n${to}`;
-      if (!to || to === p.path || !ids.has(to) || seen.has(key)) continue;
-      seen.add(key);
-      edges.push([p.path, to]);
-    }
-  }
+  const edges = graph.flatMap((p) => linksOf(p, names, ids).filter((to) => ids.has(to)).map((to): [string, string] => [p.path, to]));
   const degree = new Map<string, number>();
   for (const [a, b] of edges) for (const x of [a, b]) degree.set(x, (degree.get(x) ?? 0) + 1);
 
@@ -171,6 +169,8 @@ async function overviewOf(kb: Kb, opts: Options): Promise<Overview> {
     topic: topicOf(p.path) ?? undefined,
     updated: str(p.data.updated),
     links: degree.get(p.path) ?? 0,
+    // Besides the headings, only entries that are struck out are left
+    struck: isStruck(p.body.replace(/^#.*$/gm, "").trim()) && p.body.split("\n").every((l) => !l.trim() || /^#/.test(l) || isStruck(l)),
   }));
 
   const topicCount = new Map<string, number>();
@@ -217,11 +217,13 @@ export async function pageInfo(kb: Kb, rel: string): Promise<PageInfo | null> {
   if (!p) return null;
   const names = byName(pages);
   const titles = new Map(pages.map((x) => [x.path, titleOf(x)]));
-  const out = [...new Set(p.links.map((l) => names.get(l)).filter((x): x is string => !!x && x !== p.path))];
-  const inbound = kb.backlinks(p.name, pages).map((b) => b.path);
+  const paths = new Set(pages.map((x) => x.path));
+  const out = linksOf(p, names, paths);
+  const citing = pages.filter((x) => [x.data.sources].flat().includes(rel));
+  const inbound = [...new Set([...kb.backlinks(p.name, pages), ...citing].map((b) => b.path))].filter((x) => x !== rel);
   // Plain text a person reads: no headings, no struck-out entries, links shown by their page title
   const text = p.body.split("\n")
-    .filter((l) => !/^#{1,6}\s/.test(l) && !/^\s*[-*]\s+~~/.test(l))
+    .filter((l) => !/^#{1,6}\s/.test(l) && !isStruck(l))
     .map((l) => plain(l.replace(/\[\[([^\]|#]+)(#[^\]|]*)?\]\]/g, (m, n: string) => titles.get(names.get(n.trim().toLowerCase()) ?? "") ?? n)))
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const excerpt = text.length <= 400 ? text : text.slice(0, text.lastIndexOf(" ", 400)).trimEnd() + "\u2026";

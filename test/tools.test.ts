@@ -779,6 +779,24 @@ describe("overview", () => {
     expect(o.edges).toContainEqual(["wiki/graphify/graphify-notes.md", "wiki/graphify/graphify.md"]);
   });
 
+  it("a source cited in the header of a page counts as a link", async () => {
+    await put("raw/export/chat.md", "---\ntype: source\n---\nchat\n");
+    await put("wiki/a/a.md", fm.replace("sources: []", "sources: [raw/export/chat.md, raw/gone.md, https://example.com]") + "a\n");
+    const o = await overview(kb, EN);
+    expect(o.edges.filter((e) => e[0] === "wiki/a/a.md")).toEqual([["wiki/a/a.md", "raw/export/chat.md"]]);
+    expect(o.nodes.find((n) => n.id === "raw/export/chat.md")!.links).toBe(1);
+    expect((await pageInfo(kb, "wiki/a/a.md"))!.out).toEqual(["raw/export/chat.md"]);
+    expect((await pageInfo(kb, "raw/export/chat.md"))!.in).toEqual(["wiki/a/a.md"]);
+  });
+
+  it("overview tells the pages where every entry is struck out", async () => {
+    await put("wiki/a/a.md", fm + "# A\n\n## Facts\n- ~~**2026-01-01**: one~~ *(superseded on 2026-01-02)*\n");
+    await put("wiki/b/b.md", fm + "# B\n\n- ~~**2026-01-01**: one~~ *(superseded on 2026-01-02)*\n- **2026-01-02**: two\n");
+    const o = await overview(kb, EN);
+    const struck = (id: string) => o.nodes.find((n) => n.id === id)!.struck;
+    expect([struck("wiki/a/a.md"), struck("wiki/b/b.md")]).toEqual([true, false]);
+  });
+
   it("overview keeps pages with the same name apart", async () => {
     await put("wiki/a/notes.md", fm + "a\n");
     await put("wiki/b/notes.md", fm + "b\n");
