@@ -30,5 +30,10 @@ document.addEventListener("keydown", function (e) {
 document.getElementById("graph").addEventListener("focus", redraw);
 document.addEventListener("pointerdown", function () { keyNav = false; }, true);
 document.getElementById("fit").addEventListener("click", function () { fit(null); });
+document.getElementById("untangle").addEventListener("click", function () {
+  // An open page dims all the pages not linked to it, and the new order would not be seen
+  if (sel && !near) select(null);
+  untangle(!untangled);
+});
 document.getElementById("near").addEventListener("change", function (e) { near = e.target.checked; renderGraph(); });
 document.getElementById("graph").addEventListener("blur", redraw);

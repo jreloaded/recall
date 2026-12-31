@@ -199,7 +199,9 @@
   .modes button { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); padding:5px 12px; cursor:pointer; }
   .modes button + button { border-left:1px solid var(--field-line); }
   .modes button[aria-pressed=true] { background:var(--accent-soft); font-weight:600; }
-  .fit { position:absolute; right:14px; bottom:14px; font-size:13px; padding:5px 12px; }
+  .corner { position:absolute; right:14px; bottom:14px; display:flex; gap:8px; }
+  .corner .btn { font-size:13px; padding:5px 12px; }
+  .corner .btn[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
   .list { position:absolute; inset:44px 0 56px; overflow:auto; padding:0 14px; }
   .list details { max-width:760px; }
   .list details + details { margin-top:14px; }
@@ -301,10 +303,10 @@
   [data-look=retro] .col { border-color:transparent; }
   [data-look=retro] .stage { margin:12px 0; border:9px solid #0b0703; border-radius:30px; outline:1px solid var(--line); background:var(--bg); box-shadow:inset 0 0 70px rgba(255,150,50,.13); }
   [data-look=retro] .stage::after { content:""; position:absolute; inset:0; z-index:1; pointer-events:none; background:repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px); }
-  [data-look=retro] .top, [data-look=retro] .bottom, [data-look=retro] .fit { z-index:2; }
+  [data-look=retro] .top, [data-look=retro] .bottom, [data-look=retro] .corner { z-index:2; }
   [data-look=retro] .top { left:22px; right:22px; top:12px; }
   [data-look=retro] .bottom { left:22px; bottom:18px; }
-  [data-look=retro] .fit { right:22px; bottom:18px; }
+  [data-look=retro] .corner { right:22px; bottom:18px; }
   /* A grid like plotter paper, with glowing lines */
   [data-look=retro] .plot { background:linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 24px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 100%; --grid:rgba(255,184,101,.05); }
   [data-look=retro] .time .way { filter:drop-shadow(0 0 3px rgba(255,170,80,.55)); }
@@ -313,14 +315,14 @@
   [data-look=retro] #upd-ask::backdrop { background:rgba(8,4,0,.66); }
   [data-look=retro] #upd-ask :is(h3, text) { font-family:var(--num); }
   [data-look=retro] #upd-ask h3 { color:var(--trunk); }
-  /* The graph has little space here: one button moves to the top, so the others fit at the bottom */
-  @media (max-width: 1000px) {
+  /* The graph has little space here: two buttons move to the top, one under the other, so the rest fits at the bottom */
+  @media (max-width: 1180px) {
     .top { flex-direction:column; gap:2px; right:150px; }
     .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }
-    .fit { top:8px; bottom:auto; }
+    .corner { top:8px; bottom:auto; flex-direction:column-reverse; align-items:flex-end; }
     [data-look=retro] .top { right:150px; }
-    [data-look=retro] .fit { top:12px; bottom:auto; }
+    [data-look=retro] .corner { top:12px; bottom:auto; }
     .bottom { right:14px; }
   }
   @media (max-width: 900px) {

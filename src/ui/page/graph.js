@@ -71,8 +71,8 @@ function renderGraph() {
   var list = document.getElementById("list");
   var empty = document.getElementById("empty");
   var cap = document.getElementById("caption");
-  var fitBtn = document.getElementById("fit");
-  fitBtn.className = "btn fit hidden";
+  var corner = document.getElementById("corner");
+  corner.className = "corner hidden";
   empty.className = "empty hidden";
   document.getElementById("time").className = "time" + (mode === "timeline" ? "" : " hidden");
   if (mode === "timeline") {
@@ -106,8 +106,9 @@ function renderGraph() {
   shownMode = mode;
   list.className = "list hidden";
   graph.className = "";
-  fitBtn.className = "btn fit";
-  fitBtn.textContent = L.fit;
+  corner.className = "corner";
+  document.getElementById("fit").textContent = L.fit;
+  untangleButton();
   var ids = {};
   shown.forEach(function (n) { ids[n.id] = true; });
   var links = O.edges.filter(function (e) { return ids[e[0]] && ids[e[1]]; }).map(function (e) { return { source: e[0], target: e[1] }; });
@@ -125,7 +126,8 @@ function renderGraph() {
     }),
     links: links
   };
-  if (!G) makeGraph(graph);
+  if (!G) { makeGraph(graph); openGraph(data.nodes); }
+  startWaves();
   pin(data.nodes);
   // Same pages and links as last time (back on the window, after a dismiss): leave the graph as the person left it
   var shape = (focused() ? "near" : mode) + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
@@ -136,14 +138,15 @@ function renderGraph() {
     return;
   }
   // Fit the view only when what is shown changes on purpose: first open, or another mode or centre
-  if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || focused()) fitSoon = true;
+  var refit = lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || focused();
   lastShape = shape;
+  // The untangled places are only for the pages shown before: find new ones for these
+  if (untangled) { usualForces(); untangle(true); }
   G.width(graph.clientWidth).height(graph.clientHeight).graphData(data);
-  // Warmup has placed the points already: fit now, and once more when they settle
-  if (fitSoon) setTimeout(function () { fit(null); }, 30);
+  // By then the warmup has placed the points
+  if (refit) setTimeout(function () { fit(null); }, 30);
 }
 
-var fitSoon = false;
 var lastShape = null;
 var inGraph = {};      // ids the graph shows right now
 var keyNav = false;    // the last input came from the keyboard, not the mouse
@@ -168,18 +171,19 @@ function caption(tallest) {
     : s ? (inGraph[s] ? L.showing.sel(nameOf(s), neighbours(s).length) : L.showing.out(nameOf(s)))
     : n === all ? L.showing.all(all) : L.showing.some(n, all);
   // How to read the graph, until a page is open
-  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: near ? L.nearbyHelp : L.graphHelp(visible().some(function (x) { return x.kind === "raw" && x.links; }), visible().some(function (x) { return x.dropped; })) }));
+  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: near ? L.nearbyHelp : untangled ? L.untangleHelp : L.graphHelp(visible().some(function (x) { return x.kind === "raw" && x.links; }), visible().some(function (x) { return x.dropped; })) }));
 }
 
 // Long titles keep their start; imported sources named "Tool folder / part" keep the part that tells them apart
-function short(t) {
-  if (t.length <= 22) return t;
+function short(t, most) {
+  most = most || 22;
+  if (t.length <= most) return t;
   var i = t.lastIndexOf(" / ");
   if (i > 0) {
     var mid = t.split(" ")[0] + " …" + t.slice(i);
     return mid.length <= 34 ? mid : "…" + t.slice(i + 1, i + 30);
   }
-  return t.slice(0, 21).trim() + "…";
+  return t.slice(0, most - 1).trim() + "…";
 }
 
 // What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph
@@ -192,38 +196,65 @@ function lit() {
 // Fits the whole graph, or an open page with its neighbours
 function fit(id) {
   if (!G || mode !== "overview") return;
-  var ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
-  var only = id && inGraph[id] ? neighbours(id).concat([id]) : null;
+  var all = G.graphData().nodes, only = id && inGraph[id] ? neighbours(id).concat([id]) : null;
+  if (!all.length || all[0].x === undefined) return;
+  // As long as the glide of the pages, when they are moving to other places
+  var ms = gliding === null ? (tidyView ? 700 : 400) : GLIDE;
+  var whole = tidyView || viewOf(all), to = only ? viewOf(all.filter(function (n) { return only.indexOf(n.id) >= 0; })) : whole;
+  largeZone = null;
   // Zooming out stops a bit past the whole graph, so it never shrinks to a speck
-  var b = G.getGraphBbox();
-  if (b) G.minZoom(Math.min(1, 0.4 * Math.min(G.width() / (b.x[1] - b.x[0] || 1), G.height() / (b.y[1] - b.y[0] || 1))));
-  if (!only) G.zoomToFit(ms, 90);
-  else if (only.length > 1) G.zoomToFit(ms, 90, function (n) { return only.indexOf(n.id) >= 0; });
-  else if (nodes[id] && nodes[id].x !== undefined) G.centerAt(nodes[id].x, nodes[id].y, ms);
+  G.minZoom(Math.min(1, whole.zoom) * 0.4);
+  // A page without links has no size to fit: the zoom stays as it is
+  look(to.x, to.y, only && only.length < 2 ? G.zoom() : to.zoom, ms);
+}
+// The center and the zoom that show these pages, with a margin. While they glide, the places they are going to count
+function viewOf(pages) {
+  function ends(axis, tidy) { var v = pages.map(function (n) { return gliding === null || n[tidy] === undefined ? n[axis] : n[tidy]; }); return [Math.min.apply(null, v) - 4, Math.max.apply(null, v) + 4]; }
+  var x = ends("x", "tidyX"), y = ends("y", "tidyY"), margin = 180;
+  return { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2, zoom: Math.min(G.maxZoom(), Math.max(1, G.width() - margin) / (x[1] - x[0]), Math.max(1, G.height() - margin) / (y[1] - y[0])) };
 }
 
 // Labels go on top of every point, most linked first, and only where they do not cover another label
 function drawLabels(ctx, scale) {
-  var f = lit(), near = f ? neighbours(f).concat([f]) : null, w = G.width(), boxes = [], bg = css("--bg"), ink = css("--ink");
+  var f = lit(), near = f ? neighbours(f).concat([f]) : null, w = G.width(), boxes = [], bg = css("--bg"), ink = css("--ink"), soft = css("--soft");
   // Sources show their name only under the mouse or next to the page in focus
   var list = G.graphData().nodes.filter(function (n) { return n.x !== undefined && (near ? near.indexOf(n.id) >= 0 : n.kind !== "raw"); });
   list.sort(function (a, b) { return (b.id === f) - (a.id === f) || (b.links || 0) - (a.links || 0); });
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   list.forEach(function (n) {
-    var t = n.title || n.name, full = n.id === f, text = full ? t : short(t);
+    var p = G.graph2ScreenCoords(n.x, n.y), out = radius(n, scale) * scale;
+    // Out of the window: its name would stay at the border, without its point
+    if (p.x < -out || p.x > w + out || p.y < -out || p.y > G.height() + out) return;
+    var t = n.title || n.name, full = n.id === f, text = full ? t : short(t, fullLines ? LONG_NAME : 0);
     ctx.font = (full ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
-    var tw = ctx.measureText(text).width, r = radius(n, scale), gap = 6 / scale, h = 15 / scale, x = n.x + r + gap;
+    var tw = ctx.measureText(text).width, r = radius(n, scale), gap = (full ? 10 : 6) / scale, h = (full ? 20 : 15) / scale, x = n.side === -1 ? n.x - r - gap - tw : n.x + r + gap;
     // Near the right edge the label goes left of its point, so the column does not cut it
     if (G.graph2ScreenCoords(x + tw, n.y).x > w - 8) x = n.x - r - gap - tw;
     // A long name too wide for either side starts at the left edge instead of leaving the view
-    if (G.graph2ScreenCoords(x, n.y).x < 8) x = G.screen2GraphCoords(8, 0).x;
-    var b = [x - 3 / scale, n.y - h / 2, x + tw + 3 / scale, n.y + h / 2];
-    if (!full && boxes.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; })) return;
+    if (G.graph2ScreenCoords(x, n.y).x < 8) x = Math.max(n.side === -1 ? n.x + r + gap : -Infinity, G.screen2GraphCoords(8, 0).x);
+    var side = (full ? 7 : 3) / scale, b = [x - side, n.y - h / 2, x + tw + side, n.y + h / 2];
+    function taken() { return boxes.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; }); }
+    if (!full && taken()) {
+      if (!fullLines) return;
+      // In the untangled graph there is often space on the other side
+      x = x > n.x ? n.x - r - gap - tw : n.x + r + gap;
+      b[0] = x - 3 / scale; b[2] = x + tw + 3 / scale;
+      if (taken() || G.graph2ScreenCoords(x, n.y).x < 8 || G.graph2ScreenCoords(x + tw, n.y).x > w - 8) return;
+    }
     boxes.push(b);
-    ctx.strokeStyle = bg; ctx.lineWidth = 3 / scale; ctx.strokeText(text, x, n.y);
-    ctx.fillStyle = ink; ctx.fillText(text, x, n.y);
+    ctx.globalAlpha = shownPart(n);
+    if (full) {
+      // The name of the page in focus is on a label, to tell it from the names of the pages linked to it
+      ctx.fillStyle = css("--accent"); ctx.beginPath(); ctx.roundRect(b[0], b[1], b[2] - b[0], h, 5 / scale); ctx.fill();
+      ctx.fillStyle = css("--accent-ink");
+    } else {
+      ctx.strokeStyle = bg; ctx.lineWidth = 3 / scale; ctx.strokeText(text, x, n.y);
+      ctx.fillStyle = near ? soft : ink;
+    }
+    ctx.fillText(text, x, n.y);
     if (n.dropped && n.struck) ctx.fillRect(x, n.y, tw, 1 / scale);
+    ctx.globalAlpha = 1;
   });
 }
 
@@ -245,7 +276,9 @@ function drawDropped(n, ctx, scale) {
     ctx.lineCap = "round";
     // A wider line in the color of the background first, to keep the branch apart from the links under it
     ctx.strokeStyle = css("--bg"); ctx.lineWidth = 4.5 * u; ctx.stroke();
-    ctx.strokeStyle = css("--bad"); ctx.lineWidth = 1.8 * u; ctx.stroke();
+    // Dull, so it does not catch the eye before the pages do. Bright when its page is in focus
+    ctx.strokeStyle = lit() === n.id ? css("--bad") : "color-mix(in srgb, " + css("--bad") + " 45%, " + css("--bg") + ")";
+    ctx.lineWidth = (lit() === n.id ? 1.8 : 1.3) * u; ctx.stroke();
   }
 }
 
@@ -267,17 +300,24 @@ function drawArrow(l, ctx, scale) {
 }
 
 function makeGraph(box) {
-  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   G = ForceGraph()(box)
     .nodeId("id")
     .nodeLabel(null)
-    .linkColor(function (l) { var f = lit(); return !f ? css(fromSource(l) ? "--k-raw" : "--edge") : l.source.id === f || l.target.id === f ? css("--accent") : css("--edge-dim"); })
+    .linkColor(function (l) {
+      var f = lit(), color = css(fromSource(l) ? "--k-raw" : "--edge");
+      if (opening !== null) return "color-mix(in srgb, " + color + " " + Math.round(100 * Math.min(shownPart(l.source), shownPart(l.target))) + "%, transparent)";
+      if (f) return l.source.id === f || l.target.id === f ? css("--accent") : css("--edge-dim");
+      if (!fullLines) return color;
+      if (!fullLines[linkKey(l)]) return "color-mix(in srgb, " + color + " 28%, transparent)";
+      return fromSource(l) ? color : "color-mix(in srgb, " + css("--ink") + " 45%, " + color + ")";
+    })
     .linkWidth(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? 1.6 : 1; })
     .linkCanvasObjectMode(function (l) { return fromSource(l) ? "replace" : undefined; })
     .linkCanvasObject(drawArrow)
     .nodeCanvasObject(function (n, ctx, scale) {
-      var f = lit(), near = f ? neighbours(f).concat([f]) : null, dim = near && near.indexOf(n.id) < 0, r = radius(n, scale);
-      ctx.globalAlpha = dim ? 0.35 : 1;
+      var f = lit(), near = f ? neighbours(f).concat([f]) : null, dim = near && near.indexOf(n.id) < 0, part = shownPart(n), r = radius(n, scale) * part;
+      ctx.globalAlpha = (dim ? 0.35 : 1) * part;
+      drawWave(n, ctx, scale);
       if (n.dropped) drawDropped(n, ctx, scale);
       ctx.fillStyle = ctx.strokeStyle = css("--k-" + n.kind);
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
@@ -292,16 +332,34 @@ function makeGraph(box) {
       }
       ctx.globalAlpha = 1;
     })
-    .onRenderFramePre(function () { colors = {}; })
-    .onRenderFramePost(drawLabels)
+    .onRenderFramePre(function (ctx) {
+      colors = {};
+      var first = G.graphData().nodes[0];
+      // The pages start to appear when they have a place
+      if (opening === 0 && first && first.x !== undefined) opening = performance.now();
+      if (fullLines) drawZones(ctx);
+    })
+    .onRenderFramePost(function (ctx, scale) { drawLights(ctx, scale); drawLabels(ctx, scale); })
     .nodePointerAreaPaint(function (n, color, ctx, scale) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, radius(n, scale) + 4 / scale, 0, 2 * Math.PI); ctx.fill(); })
-    .onNodeHover(function (n) { hover = n ? n.id : null; box.style.cursor = n ? "pointer" : null; redraw(); })
-    .onNodeClick(function (n) { select(n.id); })
-    .onBackgroundClick(function () { if (sel) select(null); })
-    .warmupTicks(80)
+    .onNodeHover(function (n) { hover = n ? n.id : null; box.style.cursor = n ? "pointer" : null; redraw(); animate(); })
+    // The mouse ignores the lines, or a click on one would not close the open page
+    .linkPointerAreaPaint(function () {})
+    // The first click of a double click moves the view, so the second one can be over something else
+    .onNodeClick(function (n, e) { if (!e.second) select(n.id); })
+    // The pages held still are freed, or only the dragged one would move
+    .onNodeDrag(function (n) { G.graphData().nodes.forEach(function (o) { if (o !== n) o.fx = o.fy = undefined; }); })
+    .onNodeDragEnd(function (n) {
+      n.fx = n.fy = undefined;
+      // In the untangled graph the page stays about where it is left
+      if (fullLines) { n.tidyX = n.x; n.tidyY = n.y; }
+    })
+    .onBackgroundClick(function (e) { if (sel && !e.second) select(null); })
+    // Enough for the pages to stop before they are shown, or they would leave the view just fitted. 1000 pages take
+    // less than a second
+    .warmupTicks(300)
     .cooldownTime(4000)
     .maxZoom(4)
-    .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); if (fitSoon) { fitSoon = false; fit(null); } });
+    .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); });
   // Pull linked pages slightly to the center, so groups not linked to each other do not drift out of view.
   // Pull pages without links to a point next to them, so they stay in one group instead of all around
   var linked = [], alone = [];
@@ -324,7 +382,7 @@ function makeGraph(box) {
   // Sources stay close to the pages made from them: far enough to see the arrow, and not one over the other
   G.d3Force("charge").strength(function (n) { return n.alone ? -30 : n.kind === "raw" ? -60 : -90; });
   G.d3Force("link").distance(function (l) { return fromSource(l) ? 5 + Math.sqrt(l.source.links) * 2.4 : 30; });
-  if (still) G.warmupTicks(200).cooldownTicks(0);
+  if (calm.matches) G.cooldownTicks(0);
   // A new window size refits once it settles, so the view never stays cut off
   var settle = null;
   new ResizeObserver(function () {
@@ -332,13 +390,29 @@ function makeGraph(box) {
     G.width(box.clientWidth).height(box.clientHeight);
     clearTimeout(settle);
     // force-graph stops drawing when nothing moves: without redraw() the canvas keeps the old picture
-    settle = setTimeout(function () { fit(mode === "overview" ? sel : null); redraw(); }, 200);
+    settle = setTimeout(function () { if (untangled) return untangle(true); fit(mode === "overview" ? sel : null); redraw(); }, 200);
   }).observe(box);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { colors = {}; redraw(); });
   box.addEventListener("pointerleave", function () { if (hover) { hover = null; redraw(); } });
-  // Double click on empty space fits the view
-  box.addEventListener("dblclick", function () { if (!hover) fit(null); });
+  // Double click enlarges a zone of the untangled graph. On empty space, or on the same zone again, it fits the view
+  box.addEventListener("dblclick", function () {
+    if (pressed.page) return;
+    if (pressed.zone && pressed.zone !== pressed.large) enlarge(pressed.zone); else fit(null);
+  });
+  box.addEventListener("mousedown", function (e) {
+    var r = box.getBoundingClientRect();
+    if (e.detail < 2) pressed = { page: hover, zone: tidyView ? zoneAt(G.screen2GraphCoords(e.clientX - r.left, e.clientY - r.top)) : null, large: largeZone };
+    pressed.second = e.detail > 1;
+  }, true);
+  // A touch gives "mousedown" only after "pointerup"
+  box.addEventListener("pointerdown", function () { pressed.second = false; }, true);
+  box.addEventListener("pointerup", function (e) { e.second = pressed.second; }, true);
+  // The wheel and a drag stop the movement of the view still going
+  box.addEventListener("wheel", function () { looks++; }, { capture: true, passive: true });
+  box.addEventListener("pointermove", function (e) { if (e.buttons) looks++; }, true);
 }
+// What was under the mouse at the first click of a double click, and whether the last click was the second one
+var pressed = {};
 
 // force-graph draws by itself only while points move. Setting an option again makes it draw once more
 function redraw() { if (G) G.linkColor(G.linkColor()); }
@@ -346,7 +420,7 @@ function redraw() { if (G) G.linkColor(G.linkColor()); }
 function focusGraph(id) {
   var n = nodes[id];
   redraw();
-  if (G && n && n.x !== undefined && mode === "overview") G.centerAt(n.x, n.y, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400);
+  if (G && n && n.x !== undefined && mode === "overview") look(n.x, n.y, G.zoom(), 400);
 }
 
 function announce() {

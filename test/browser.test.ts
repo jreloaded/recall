@@ -135,6 +135,12 @@ describe.skipIf(!browser)("in the browser", () => {
   }
   // The position of every page in the graph
   const places = () => page.evaluate(() => (globalThis as any).G.graphData().nodes.map((n: any) => ({ id: n.id, x: n.x, y: n.y })) as Array<{ id: string; x: number; y: number }>);
+  // Where a page is in the window
+  const spot = (id: string) => page.evaluate((id) => {
+    const g = (globalThis as any).G, n = g.graphData().nodes.find((n: any) => n.id === id), c = g.graph2ScreenCoords(n.x, n.y);
+    const r = document.querySelector("#graph canvas")!.getBoundingClientRect();
+    return { x: c.x + r.left, y: c.y + r.top };
+  }, id);
 
   it("keeps the pages without links in one group, next to the others", async () => {
     // In a wide window the group goes on the right, in a tall one below
@@ -201,11 +207,7 @@ describe.skipIf(!browser)("in the browser", () => {
     await openGraph();
     for (const [id, group] of [["wiki/greece/greece.md", "wiki/"], ["raw/note-0.md", "raw/"]]) {
       const before = await places();
-      const at = await page.evaluate((id) => {
-        const g = (globalThis as any).G, n = g.graphData().nodes.find((n: any) => n.id === id), c = g.graph2ScreenCoords(n.x, n.y);
-        const r = document.querySelector("#graph canvas")!.getBoundingClientRect();
-        return { x: c.x + r.left, y: c.y + r.top };
-      }, id);
+      const at = await spot(id);
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
       await page.mouse.move(at.x - 80, at.y + 80, { steps: 15 });
@@ -215,6 +217,299 @@ describe.skipIf(!browser)("in the browser", () => {
       const moved = before.map((n, i) => ({ id: n.id, by: Math.hypot(n.x - now[i].x, n.y - now[i].y) })).filter((n) => n.id !== id && n.id.startsWith(group));
       expect(moved.reduce((sum, n) => sum + n.by, 0) / moved.length, `after dragging ${id}`).toBeGreaterThan(5);
     }
+    expect(wrong).toEqual([]);
+  });
+
+  // Three topics, each with its own pages and sources, all linked to the general pages and a bit to each other
+  async function openTangled(topics = 3, wait = 5000) {
+    await trip();
+    await new FolderStore(kb).save(async (d) => {
+      const page = (title: string, links: string[], more = "type: topic") => `---\n${more}\n---\n\n# ${title}\n\n${links.map((l) => `[[${l}]]`).join(" ")}\n`;
+      await d.write("memory/profile.md", page("Profile", ["preferences", "decisions"], "type: memory"));
+      await d.write("memory/preferences.md", page("Preferences", ["decisions"], "type: memory"));
+      for (let t = 0; t < topics; t++) {
+        const name = `trip-${t}`;
+        await d.write(`wiki/${name}/${name}.md`, page(`Trip ${t}`, ["profile", "preferences", `trip-${(t + 1) % topics}`]));
+        for (let i = 0; i < 4; i++) {
+          await d.write(`wiki/${name}/${name}-day-${i}.md`, page(`Day ${i} of trip ${t}`, [name, `${name}-day-${(i + 1) % 4}`, "preferences"], `type: topic\nsources: [raw/${name}-guide-${i}.md]`));
+          await d.write(`raw/${name}-guide-${i}.md`, page(`Guide ${i}`, [], "type: source"));
+        }
+      }
+      for (let i = 0; i < 5; i++) await d.write(`raw/note-${i}.md`, page(`Note ${i}`, [], "type: source"));
+    });
+    await open();
+    await page.locator("#graph canvas").waitFor();
+    await page.waitForTimeout(wait);
+  }
+  async function untangle() {
+    await page.click("#untangle");
+    await page.waitForFunction(() => !(globalThis as any).arranging);
+    // The pages glide to their places in one second
+    await page.waitForTimeout(1500);
+  }
+  // Full lines that cross each other, and pages under a full line
+  const messy = () => page.evaluate(() => {
+    const w = globalThis as any, all = w.G.graphData(), full = all.links.filter((l: any) => !w.fullLines || w.fullLines[w.linkKey(l)]);
+    let crossings = 0, covered = 0;
+    full.forEach((l: any, i: number) => {
+      for (const m of full.slice(i + 1)) if (new Set([l.source, l.target, m.source, m.target]).size === 4 && w.crosses(l.source, l.target, m.source, m.target)) crossings++;
+      for (const n of all.nodes) if (n !== l.source && n !== l.target && w.touches(n, l.source, l.target, w.radius(n, w.G.zoom()))) covered++;
+    });
+    return { crossings, covered, full: full.length, all: all.links.length };
+  });
+  async function allInside() {
+    const box = (await page.locator("#graph").boundingBox())!;
+    const at = await page.evaluate(() => { const g = (globalThis as any).G; return g.graphData().nodes.map((n: any) => ({ id: n.id, ...g.graph2ScreenCoords(n.x, n.y) })); }) as Array<{ id: string; x: number; y: number }>;
+    expect(at.filter((n) => !(n.x > 0 && n.x < box.width && n.y > 0 && n.y < box.height))).toEqual([]);
+  }
+  const rounded = async () => (await places()).map((n) => `${n.id} ${Math.round(n.x)} ${Math.round(n.y)}`).join("\n");
+
+  it("untangles the graph: no full lines that cross, one zone per topic, and back as it was", async () => {
+    await openTangled();
+    const before = await rounded();
+    expect((await messy()).crossings).toBeGreaterThan(5);
+    await untangle();
+    expect(await page.locator("#untangle").getAttribute("aria-pressed")).toBe("true");
+    const tidy = await messy();
+    expect(tidy).toMatchObject({ crossings: 0, covered: 0 });
+    expect(tidy.full).toBeGreaterThan(20);
+    expect(tidy.full).toBeLessThan(tidy.all);
+    const zones = await page.evaluate(() => Object.fromEntries((globalThis as any).G.graphData().nodes.map((n: any) => [n.id, n.zone])));
+    expect(zones["wiki/trip-0/trip-0-day-2.md"]).toBe(zones["wiki/trip-0/trip-0.md"]);
+    expect(zones["raw/trip-0-guide-1.md"]).toBe(zones["wiki/trip-0/trip-0.md"]);
+    expect(new Set(["wiki/trip-0/trip-0.md", "wiki/trip-1/trip-1.md", "wiki/trip-2/trip-2.md", "memory/profile.md"].map((id) => zones[id])).size).toBe(4);
+    await allInside();
+    const first = await rounded();
+    await page.click("#untangle");
+    await page.waitForTimeout(1500);
+    expect(await rounded()).toBe(before);
+    expect(await page.locator("#untangle").getAttribute("aria-pressed")).toBe("false");
+    await untangle();
+    expect(await rounded()).toBe(first);
+    expect(wrong).toEqual([]);
+  });
+
+  // The view: zoom and center
+  const view = () => page.evaluate(() => { const g = (globalThis as any).G, c = g.centerAt(); return [g.zoom(), c.x, c.y].map((n) => Math.round(n * 100) / 100); });
+  // A point of the zone of the first trip with no page under it
+  const free = () => page.evaluate(() => {
+    const w = globalThis as any, all = w.G.graphData().nodes, of = all.filter((n: any) => n.zone === w.nodes["wiki/trip-0/trip-0.md"].zone), r = document.querySelector("#graph canvas")!.getBoundingClientRect();
+    for (const a of of) for (const b of of) {
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      if (all.every((n: any) => Math.hypot(n.x - x, n.y - y) > w.radius(n, w.G.zoom()) + 12)) { const c = w.G.graph2ScreenCoords(x, y); return { x: c.x + r.left, y: c.y + r.top }; }
+    }
+    throw new Error("no free point in the zone");
+  });
+
+  it("enlarges a zone with a double click, and goes back with another one", async () => {
+    await openTangled();
+    await untangle();
+    const whole = await view();
+    let at = await free();
+    await page.mouse.dblclick(at.x, at.y);
+    await page.waitForTimeout(1300);
+    expect((await view())[0]).toBeGreaterThan(whole[0] * 1.2);
+    const box = (await page.locator("#graph").boundingBox())!;
+    const zone = await page.evaluate(() => { const w = globalThis as any, z = w.nodes["wiki/trip-0/trip-0.md"].zone; return w.G.graphData().nodes.filter((n: any) => n.zone === z).map((n: any) => ({ id: n.id, ...w.G.graph2ScreenCoords(n.x, n.y) })); });
+    expect(zone.filter((n: any) => !(n.x > 0 && n.x < box.width && n.y > 0 && n.y < box.height))).toEqual([]);
+    // No names left at the border for the pages now out of the window
+    const [names, inside] = await page.evaluate(() => {
+      const w = globalThis as any, ctx = document.querySelector<HTMLCanvasElement>("#graph canvas")!.getContext("2d")!, write = ctx.fillText, names: string[] = [];
+      ctx.fillText = (text: string) => void names.push(text);
+      w.drawLabels(ctx, w.G.zoom());
+      ctx.fillText = write;
+      return [names, w.G.graphData().nodes.filter((n: any) => { const s = w.G.graph2ScreenCoords(n.x, n.y); return s.x > -20 && s.x < w.G.width() + 20 && s.y > -20 && s.y < w.G.height() + 20; }).map((n: any) => n.title)];
+    });
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => !inside.includes(n))).toEqual([]);
+    at = await free();
+    await page.mouse.dblclick(at.x, at.y);
+    await page.waitForTimeout(1300);
+    expect(await view()).toEqual(whole);
+    // After "Reset view" a double click enlarges the zone again
+    at = await free();
+    await page.mouse.dblclick(at.x, at.y);
+    await page.waitForTimeout(1300);
+    await page.click("#fit");
+    await page.waitForTimeout(1300);
+    expect(await view()).toEqual(whole);
+    at = await free();
+    await page.mouse.dblclick(at.x, at.y);
+    await page.waitForTimeout(1300);
+    expect((await view())[0]).toBeGreaterThan(whole[0] * 1.2);
+    expect(wrong).toEqual([]);
+  });
+
+  it("moves the view only when the person asks for it", async () => {
+    // Just opened, while the forces are still at work
+    await openTangled(3, 1500);
+    const opened = await view();
+    await page.waitForTimeout(5000);
+    expect(await view()).toEqual(opened);
+    // The same with a page opened right after the graph is untangled
+    await page.reload();
+    await page.locator("#graph canvas").waitFor();
+    await page.waitForTimeout(500);
+    await page.click("#untangle");
+    await page.waitForFunction(() => !(globalThis as any).arranging);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => (globalThis as any).select("wiki/trip-0/trip-0.md"));
+    await page.waitForTimeout(1300);
+    const near = await view();
+    const box = (await page.locator("#graph").boundingBox())!;
+    const linked = await page.evaluate(() => { const w = globalThis as any; return w.neighbours(w.sel).concat(w.sel).map((id: string) => ({ id, ...w.G.graph2ScreenCoords(w.nodes[id].x, w.nodes[id].y) })); });
+    expect(linked.filter((n: any) => !(n.x > 0 && n.x < box.width && n.y > 0 && n.y < box.height))).toEqual([]);
+    await page.waitForTimeout(5000);
+    expect(await view()).toEqual(near);
+    // And with a page opened while the new places are being worked out
+    await page.evaluate(() => (globalThis as any).select(null));
+    await page.click("#untangle");
+    await page.waitForTimeout(1300);
+    await page.evaluate(() => { const w = globalThis as any; w.untangle(true); w.select("wiki/trip-0/trip-0.md"); });
+    await page.waitForFunction(() => !(globalThis as any).arranging);
+    await page.waitForTimeout(1300);
+    const fitted = await page.evaluate(() => { const w = globalThis as any, v = w.viewOf(w.neighbours(w.sel).concat(w.sel).map((id: string) => w.nodes[id])); return [v.zoom, v.x, v.y].map((n) => Math.round(n * 100) / 100); });
+    expect(await view()).toEqual(fitted);
+    // The wheel wins over a movement still going
+    await page.click("#fit");
+    await page.waitForTimeout(100);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -300);
+    await page.waitForTimeout(100);
+    const turned = await view();
+    await page.waitForTimeout(1200);
+    expect(await view()).toEqual(turned);
+    expect(wrong).toEqual([]);
+  });
+
+  it("knows what is under the mouse as soon as the view stops", async () => {
+    await openTangled(3, 1500);
+    // The zoom at which force-graph last painted its hidden map of the pages, and the zoom of the view
+    const [painted, shown] = await page.evaluate(async () => {
+      const w = globalThis as any, paint = w.G.nodePointerAreaPaint();
+      let at = 0;
+      w.G.nodePointerAreaPaint((n: any, color: string, ctx: unknown, scale: number) => { at = scale; paint(n, color, ctx, scale); });
+      w.look(0, 0, w.G.zoom() * 1.5, 300);
+      await new Promise((r) => setTimeout(r, 450));
+      return [at, w.G.zoom()];
+    });
+    expect(painted).toBeCloseTo(shown, 5);
+    expect(wrong).toEqual([]);
+  });
+
+  it("closes the page with a click on a line too", async () => {
+    await openTangled(3, 1500);
+    await page.evaluate(() => (globalThis as any).select("wiki/trip-0/trip-0.md"));
+    // force-graph updates what is under the mouse about once a second
+    await page.waitForTimeout(2000);
+    // The middle of a line with no page near
+    const line = await page.evaluate(() => {
+      const w = globalThis as any, all = w.G.graphData(), r = document.querySelector("#graph canvas")!.getBoundingClientRect();
+      const l = all.links.find((l: any) => (l.source.id === w.sel || l.target.id === w.sel) && all.nodes.every((n: any) => Math.hypot(n.x - (l.source.x + l.target.x) / 2, n.y - (l.source.y + l.target.y) / 2) > w.radius(n, w.G.zoom()) + 6));
+      const c = w.G.graph2ScreenCoords((l.source.x + l.target.x) / 2, (l.source.y + l.target.y) / 2);
+      return { x: c.x + r.left, y: c.y + r.top };
+    });
+    await page.mouse.move(line.x, line.y);
+    await page.waitForTimeout(100);
+    await page.mouse.click(line.x, line.y);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (globalThis as any).sel)).toBe(null);
+    expect(wrong).toEqual([]);
+  });
+
+  it("enlarges a zone when a page is open, with animations and without", async () => {
+    await openTangled();
+    await untangle();
+    const whole = await view();
+    for (const motion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion: motion });
+      // This page has links to other zones, so the view is not on its zone
+      const at = await spot("wiki/trip-0/trip-0.md");
+      await page.mouse.dblclick(at.x, at.y);
+      await page.waitForTimeout(1300);
+      expect(await page.evaluate(() => (globalThis as any).sel), motion).toBe("wiki/trip-0/trip-0.md");
+      const inZone = await free();
+      await page.mouse.dblclick(inZone.x, inZone.y, { delay: 40 });
+      await page.waitForTimeout(2500);
+      expect(await page.evaluate(() => { const w = globalThis as any; return [w.sel, w.largeZone === w.nodes["wiki/trip-0/trip-0.md"].zone]; }), motion).toEqual([null, true]);
+      expect((await view())[0], motion).toBeGreaterThan(whole[0] * 1.2);
+      await page.click("#fit");
+      await page.waitForTimeout(1300);
+      expect(await view(), motion).toEqual(whole);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("keeps the physics in the untangled graph: a drag moves the other zones too, and nothing moves by itself", async () => {
+    await openTangled();
+    await untangle();
+    const start = await places();
+    // The pages are held in place for about four seconds. Then start the forces again, with nothing dragged
+    await page.waitForTimeout(4500);
+    expect(await page.evaluate(() => (globalThis as any).G.graphData().nodes.filter((n: any) => n.fx !== undefined).length)).toBe(0);
+    await page.evaluate(() => void (globalThis as any).G.d3ReheatSimulation());
+    await page.waitForTimeout(1500);
+    const far = (a: typeof start, b: typeof start) => a.map((n, i) => ({ id: n.id, by: Math.hypot(n.x - b[i].x, n.y - b[i].y) }));
+    expect(Math.max(...far(start, await places()).map((n) => n.by))).toBeLessThan(2);
+    const id = "wiki/trip-0/trip-0.md";
+    const at = await spot(id);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + (at.x > 640 ? -90 : 90), at.y + 60, { steps: 15 });
+    await page.waitForTimeout(900);
+    const held = far(start, await places());
+    await page.mouse.up();
+    const average = (of: typeof held) => of.reduce((sum, n) => sum + n.by, 0) / of.length;
+    const own = average(held.filter((n) => n.id !== id && n.id.includes("trip-0"))), others = held.filter((n) => /trip-[12]/.test(n.id));
+    expect(others.filter((n) => n.by > 1).length / others.length).toBeGreaterThan(0.6);
+    expect(own).toBeGreaterThan(2 * average(others));
+    // The page goes back a little when it is let go, like in the usual graph
+    const dropped = (await places()).find((n) => n.id === id)!;
+    await page.waitForTimeout(1500);
+    const after = (await places()).find((n) => n.id === id)!;
+    expect(Math.hypot(dropped.x - after.x, dropped.y - after.y)).toBeGreaterThan(5);
+    expect(wrong).toEqual([]);
+  });
+
+  it("untangles again when the pages shown or the window change", async () => {
+    await openTangled();
+    await untangle();
+    await page.locator("#legend button", { hasText: "Imported sources" }).click();
+    await page.waitForTimeout(300);
+    await page.waitForFunction(() => !(globalThis as any).arranging);
+    await page.waitForTimeout(1500);
+    expect((await places()).some((n) => n.id.startsWith("raw/"))).toBe(false);
+    expect(await messy()).toMatchObject({ crossings: 0, covered: 0 });
+    // An app saves a page with links while the graph is untangled
+    await new FolderStore(kb).save(async (d) => { await d.write("wiki/trip-1/trip-1-ferry.md", "---\ntype: topic\n---\n\n# Ferry\n\n[[trip-1]] [[trip-1-day-0]]\n"); });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(() => { const w = globalThis as any; return !w.arranging && w.G.graphData().nodes.some((n: any) => n.id.includes("ferry") && n.zone); });
+    await page.waitForTimeout(1500);
+    expect((await places()).every((n) => Number.isFinite(n.x) && Number.isFinite(n.y))).toBe(true);
+    expect(await messy()).toMatchObject({ crossings: 0, covered: 0 });
+    await page.setViewportSize({ width: 1000, height: 1000 });
+    await page.waitForTimeout(500);
+    await page.waitForFunction(() => !(globalThis as any).arranging);
+    await page.waitForTimeout(1500);
+    await allInside();
+    expect(wrong).toEqual([]);
+  });
+
+  it("untangles a memory of a few pages, and one with many pages and no links", async () => {
+    await trip();
+    await open();
+    await page.locator("#graph canvas").waitFor();
+    await untangle();
+    expect(await messy()).toMatchObject({ crossings: 0, covered: 0 });
+    await new FolderStore(kb).save(async (d) => {
+      await d.write("wiki/greece/greece.md", "# Greece\n");
+      for (let i = 0; i < 200; i++) await d.write(`wiki/note-${i}/note-${i}.md`, `# A page about something ${i}\n`);
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(() => { const w = globalThis as any; return !w.arranging && w.G.graphData().nodes.length > 200; });
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => (globalThis as any).G.graphData().links.length)).toBe(0);
+    await allInside();
     expect(wrong).toEqual([]);
   });
 
@@ -233,13 +528,91 @@ describe.skipIf(!browser)("in the browser", () => {
       for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 160 && d[i + 2] < 150 && d[i + 3] > 200) n++;
       return n;
     });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(5000);
+    // Dull until the mouse is on the page
+    expect(await red()).toBe(0);
+    const at = await spot("wiki/greece/greece.md");
+    await page.mouse.move(at.x, at.y);
+    await page.waitForTimeout(300);
     expect(await red()).toBeGreaterThan(5);
     await page.locator("#left button.row", { hasText: "Greece" }).click();
     const old = page.locator("#right .entries li");
     await old.filter({ hasText: "We go to Naxos in June." }).waitFor();
     expect(await old.count()).toBe(1);
     expect(await old.innerText()).toContain("Replaced by: We go to Paros in June.");
+    expect(wrong).toEqual([]);
+  });
+
+  it("makes the name of the page under the mouse stand out from the names of the pages linked to it", async () => {
+    await openGraph();
+    const at = await spot("wiki/greece/greece.md");
+    await page.mouse.move(at.x, at.y);
+    await page.waitForTimeout(300);
+    // Draws the names once more and notes how each one is written
+    const names = await page.evaluate(() => {
+      const w = globalThis as any, ctx = document.querySelector<HTMLCanvasElement>("#graph canvas")!.getContext("2d")!, write = ctx.fillText, out: Array<{ text: string; color: string; font: string }> = [];
+      ctx.fillText = (text: string) => void out.push({ text, color: String(ctx.fillStyle), font: ctx.font });
+      w.drawLabels(ctx, w.G.zoom());
+      ctx.fillText = write;
+      return out;
+    });
+    const main = names.find((n) => n.text === "Greece")!, others = names.filter((n) => n !== main);
+    expect(others.length).toBeGreaterThan(3);
+    expect(main.font).toContain("600");
+    for (const n of others) {
+      expect(n.font).not.toContain("600");
+      expect(n.color).not.toBe(main.color);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // Is the picture of the graph changing by itself?
+  async function moves() {
+    const picture = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>("#graph canvas")!.toDataURL());
+    const first = await picture();
+    await page.waitForTimeout(250);
+    return first !== await picture();
+  }
+
+  it("runs a light along the links of the page under the mouse, and stops when the mouse leaves", async () => {
+    await openGraph();
+    expect(await moves()).toBe(false);
+    const at = await spot("wiki/greece/greece.md");
+    await page.mouse.move(at.x, at.y);
+    await page.waitForTimeout(300);
+    expect(await moves()).toBe(true);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(300);
+    expect(await moves()).toBe(false);
+    expect(wrong).toEqual([]);
+  });
+
+  it("sends a few waves from the pages with a serious problem, then stops", async () => {
+    await trip();
+    await new FolderStore(kb).save((d) => d.write("wiki/greece/greece-bus.md", "---\ntype: topic\n---\n\n# Bus\n\nSee [[greece]] and [[no-such-page]].\n"));
+    await open();
+    await page.locator("#graph canvas").waitFor();
+    const waving = () => page.evaluate(() => (globalThis as any).G.graphData().nodes.filter((n: any) => (globalThis as any).wave(n) !== null).map((n: any) => n.id));
+    await page.waitForFunction(() => (globalThis as any).G.graphData().nodes.some((n: any) => (globalThis as any).wave(n) !== null));
+    expect(await waving()).toEqual(["wiki/greece/greece-bus.md"]);
+    await page.waitForTimeout(9000);
+    expect(await waving()).toEqual([]);
+    expect(await moves()).toBe(false);
+    expect(wrong).toEqual([]);
+  });
+
+  it("does not animate the graph when the computer asks for less motion", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await trip();
+    await new FolderStore(kb).save((d) => d.write("wiki/greece/greece-bus.md", "---\ntype: topic\n---\n\n# Bus\n\nSee [[greece]] and [[no-such-page]].\n"));
+    await open();
+    await page.locator("#graph canvas").waitFor();
+    await page.waitForTimeout(600);
+    expect(await moves()).toBe(false);
+    const at = await spot("wiki/greece/greece.md");
+    await page.mouse.move(at.x, at.y);
+    await page.waitForTimeout(300);
+    expect(await moves()).toBe(false);
     expect(wrong).toEqual([]);
   });
 
@@ -264,11 +637,20 @@ describe.skipIf(!browser)("in the browser", () => {
     await page.locator("#legend button").first().waitFor();
     expect(await page.locator("#legend button").count()).toBe(5);
     const stage = (await page.locator("#stage").boundingBox())!;
-    for (const b of [...await page.locator("#legend button").all(), ...await page.locator("#modes button").all(), page.locator("#fit")]) {
+    for (const b of [...await page.locator("#legend button").all(), ...await page.locator("#modes button").all(), page.locator("#untangle"), page.locator("#fit")]) {
       const at = (await b.boundingBox())!;
       expect(at.x + at.width, await b.innerText()).toBeLessThan(stage.x + stage.width - 14);
     }
     expect(await page.locator("#modes").evaluate((m) => m.scrollWidth - m.clientWidth)).toBe(0);
+    // The two buttons on the right cover none of the others, at any width
+    for (const width of [905, 1000, 1080, 1130, 1185, 1250]) {
+      await page.setViewportSize({ width, height: 727 });
+      const covered = await page.evaluate(() => {
+        const at = (id: string) => document.getElementById(id)!.getBoundingClientRect(), c = at("corner");
+        return ["modes", "near-label", "caption", "legend"].filter((id) => { const o = at(id); return o.right > c.left && o.left < c.right && o.bottom > c.top && o.top < c.bottom; });
+      });
+      expect(covered, `at ${width}`).toEqual([]);
+    }
   });
 
   it("keeps the theme and the language after a reload", async () => {
