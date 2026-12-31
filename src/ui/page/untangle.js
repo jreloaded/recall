@@ -1,5 +1,6 @@
-// The "Untangle" button. Pages that are closely linked get a place in the same zone. Inside a zone the lines are
-// full and never cross. All the other lines are faint. A second click puts every page back where it was
+// The "Group" button, called untangle in the code. Pages that are closely linked get a place in the same zone.
+// Inside a zone the lines are full and never cross. All the other lines are faint. A second click puts every page
+// back where it was
 var untangled = false;  // the button is on
 var arranging = false;  // the new places are being worked out
 var fullLines = null;   // the links drawn as full lines, by linkKey(). null: the graph looks as usual
@@ -394,14 +395,16 @@ function arrange(mine) {
   // With many pages the drawing is larger than the window, and the view zooms out
   var need = linked.reduce(function (s, n) { return s + (n.kind === "raw" ? 4200 : 12500); }, 0), scale = Math.max(1, Math.sqrt(need / (width * height)));
   // Pages without links go in rows at the bottom
-  var line = 22 * scale, x = 0, row = 0, spots = alone.map(function (n) {
+  var line = 22 * scale, x = 0, row = 0, longest = 0, spots = alone.map(function (n) {
     var w = line + (n.kind === "raw" ? 0 : (nameWidth(n) + 8) * scale), spot;
-    if (x && x + w > width * scale) { x = 0; row++; }
+    if (x && x + w > width * scale - 2 * ZONE_BORDER) { x = 0; row++; }
     spot = { x: x, row: row };
     x += w;
+    longest = Math.max(longest, x);
     return spot;
   });
-  var rows = alone.length ? (row + 2) * line : 0, D = sketch(linked, links, width * scale, Math.max(height * scale - rows, height * scale / 2), scale);
+  // The border of their area, above and below, and the border of the area above them
+  var rows = alone.length ? row * line + 3 * ZONE_BORDER + 16 : 0, D = sketch(linked, links, width * scale, Math.max(height * scale - rows, height * scale / 2), scale);
   improve(D, mine, function () {
     spread(D);
     var x0 = Math.min.apply(null, D.P.map(function (p) { return p.x0; })), x1 = Math.max.apply(null, D.P.map(function (p) { return p.x1; }));
@@ -415,7 +418,7 @@ function arrange(mine) {
     });
     // The zones pushed apart can need more space than the window
     var tooBig = Math.max(1, (x1 - x0) * wide / D.width, (y1 - y0) * tall / D.height), bottom = (D.height * tooBig + rows) / 2;
-    alone.forEach(function (n, i) { n.tidyX = (spots[i].x - width * scale / 2) * tooBig + 8 * scale; n.tidyY = bottom - (row - spots[i].row + 0.5) * line; n.side = 1; n.zone = null; });
+    alone.forEach(function (n, i) { n.tidyX = (spots[i].x - longest / 2) * tooBig; n.tidyY = bottom - (row - spots[i].row) * line - ZONE_BORDER; n.side = 1; n.zone = "alone"; });
     var zoom = Math.min(1 / (scale * tooBig), height / (D.height * tooBig + rows));
     tidyView = { x: 0, y: (below - above) / 2 / zoom, zoom: zoom, above: above, below: below };
     fullLines = chooseLines(D);
@@ -434,16 +437,22 @@ function untangleButton() {
 // The pages of each zone, for the zones with an area
 function zonePages() {
   var zones = {};
-  G.graphData().nodes.forEach(function (n) { if (n.zone && !n.alone) (zones[n.zone] = zones[n.zone] || []).push(n); });
+  G.graphData().nodes.forEach(function (n) { if (n.zone) (zones[n.zone] = zones[n.zone] || []).push(n); });
   Object.keys(zones).forEach(function (k) { if (zones[k].length < 2) delete zones[k]; });
   return zones;
+}
+
+// The outline of a zone, without its border. Pages without links are in rows, so there the names are inside too
+function outline(zone, pages) {
+  if (zone !== "alone") return hull(pages);
+  return hull(pages.concat(pages.filter(function (n) { return n.kind !== "raw"; }).map(function (n) { return { x: n.x + nameWidth(n) / G.zoom(), y: n.y }; })));
 }
 
 // The zone under a point, or null. An area is the outline of its pages plus the border around it
 function zoneAt(point) {
   var zones = zonePages();
   return Object.keys(zones).filter(function (k) {
-    var line = hull(zones[k]), sides = line.map(function (a, i) { var b = line[(i + 1) % line.length]; return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) > 0; });
+    var line = outline(k, zones[k]), sides = line.map(function (a, i) { var b = line[(i + 1) % line.length]; return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) > 0; });
     return line.some(function (a, i) { return touches(point, a, line[(i + 1) % line.length], ZONE_BORDER); }) || (line.length > 2 && sides.every(function (s) { return s === sides[0]; }));
   })[0] || null;
 }
@@ -472,7 +481,7 @@ function drawZones(ctx) {
     ctx.fillStyle = ctx.strokeStyle = "color-mix(in srgb, " + css(k === "general" ? "--k-memory" : "--ink") + " " + soft + "%, " + css("--bg") + ")";
     ctx.lineWidth = 2 * ZONE_BORDER;
     ctx.beginPath();
-    hull(zones[k]).forEach(function (p) { ctx.lineTo(p.x, p.y); });
+    outline(k, zones[k]).forEach(function (p) { ctx.lineTo(p.x, p.y); });
     ctx.closePath(); ctx.fill(); ctx.stroke();
   });
 }

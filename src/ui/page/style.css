@@ -315,11 +315,11 @@
   [data-look=retro] #upd-ask :is(h3, text) { font-family:var(--num); }
   [data-look=retro] #upd-ask h3 { color:var(--trunk); }
   /* Leaves room for the two buttons on the right, also with wide fonts: what does not fit goes on a second line */
-  @media (min-width: 1201px) {
-    .stage:has(.corner:not(.hidden)) .bottom { right:254px; }
+  @media (min-width: 1231px) {
+    .stage:has(.corner:not(.hidden)) .bottom { right:276px; }
   }
   /* The graph has little space here: two buttons move to the top, one under the other, so the rest fits at the bottom */
-  @media (max-width: 1200px) {
+  @media (max-width: 1230px) {
     .top { flex-direction:column; gap:2px; right:150px; }
     .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }

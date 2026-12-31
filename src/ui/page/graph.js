@@ -347,8 +347,9 @@ function makeGraph(box) {
     // The first click of a double click moves the view, so the second one can be over something else
     .onNodeClick(function (n, e) { if (!e.second) select(n.id); })
     // The pages held still are freed, or only the dragged one would move
-    .onNodeDrag(function (n) { G.graphData().nodes.forEach(function (o) { if (o !== n) o.fx = o.fy = undefined; }); })
+    .onNodeDrag(function (n) { dragged = true; G.graphData().nodes.forEach(function (o) { if (o !== n) o.fx = o.fy = undefined; }); })
     .onNodeDragEnd(function (n) {
+      dragged = false;
       n.fx = n.fy = undefined;
       // In the untangled graph the page stays about where it is left
       if (fullLines) { n.tidyX = n.x; n.tidyY = n.y; }
@@ -362,14 +363,19 @@ function makeGraph(box) {
     .onEngineStop(function () { G.graphData().nodes.forEach(function (n) { n.fx = n.fy = undefined; }); });
   // Pull linked pages slightly to the center, so groups not linked to each other do not drift out of view.
   // Pull pages without links to a point next to them, so they stay in one group instead of all around
-  var linked = [], alone = [];
+  var linked = [], alone = [], far = 0, dragged = false;
   function gather(alpha) {
-    var wide = box.clientWidth > box.clientHeight, axis = wide ? "x" : "y", size = linked.length || 1, middle = 0, spread = 0;
-    linked.forEach(function (n) { middle += n[axis] / size; });
-    linked.forEach(function (n) { spread += Math.pow(n[axis] - middle, 2) / size; });
-    var far = linked.length ? middle + 2 * Math.sqrt(spread) + 6 * Math.sqrt(alone.length) + 40 : 0;
+    var wide = box.clientWidth > box.clientHeight, axis = wide ? "x" : "y";
+    function at(n) { return n[axis]; }
+    // The near side of the group goes 20 from the last linked page. The push of the linked pages adds some more.
+    // While a page is dragged the place stays the same, or a page moved towards the group would chase it away
+    if (!linked.length) far = 0;
+    else if (alone.length && !dragged) {
+      var own = alone.map(at), middle = own.reduce(function (sum, v) { return sum + v; }, 0) / own.length;
+      far = Math.max.apply(null, linked.map(at)) + 20 + middle - Math.min.apply(null, own);
+    }
     linked.forEach(function (n) { n.vx -= n.x * 0.02 * alpha; n.vy -= n.y * 0.02 * alpha; });
-    alone.forEach(function (n) { n.vx += ((wide ? far : 0) - n.x) * 0.15 * alpha; n.vy += ((wide ? 0 : far) - n.y) * 0.15 * alpha; });
+    alone.forEach(function (n) { n.vx += ((wide ? far : 0) - n.x) * 0.3 * alpha; n.vy += ((wide ? 0 : far) - n.y) * 0.3 * alpha; });
   }
   gather.initialize = function (list) {
     linked = list.filter(function (n) { return !n.alone; });

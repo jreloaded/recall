@@ -155,6 +155,15 @@ describe.skipIf(!browser)("in the browser", () => {
       expect(Math.max(...y) - Math.min(...y)).toBeLessThan(250);
     };
     await grouped("raw/note", 22, 20);
+    // A linked page dragged towards the group does not chase it away
+    const middle = async () => { const x = (await places()).filter((n) => n.id.startsWith("raw/note")).map((n) => n.x); return x.reduce((a, b) => a + b) / x.length; };
+    const was = await middle(), from = await spot("wiki/greece/greece.md"), zoom = await page.evaluate(() => (globalThis as any).G.zoom());
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 300, from.y, { steps: 15 });
+    await page.waitForTimeout(900);
+    expect(((await middle()) - was) * zoom).toBeLessThan(100);
+    await page.mouse.up();
     // Without the topics, the sources they cite have no links left and join the group
     await page.locator("#legend button", { hasText: "Topics" }).click();
     await page.waitForTimeout(5000);
@@ -278,6 +287,14 @@ describe.skipIf(!browser)("in the browser", () => {
     expect(zones["wiki/trip-0/trip-0-day-2.md"]).toBe(zones["wiki/trip-0/trip-0.md"]);
     expect(zones["raw/trip-0-guide-1.md"]).toBe(zones["wiki/trip-0/trip-0.md"]);
     expect(new Set(["wiki/trip-0/trip-0.md", "wiki/trip-1/trip-1.md", "wiki/trip-2/trip-2.md", "memory/profile.md"].map((id) => zones[id])).size).toBe(4);
+    // Pages without links have their own area too, and it touches no other area
+    const [together, near] = await page.evaluate(() => {
+      const w = globalThis as any, areas = w.zonePages(), own = areas[w.nodes["raw/note-0.md"].zone] ?? [], line = w.hull(own);
+      const others = Object.values(areas).filter((z) => z !== own).flat();
+      return [own.map((n: any) => n.id).sort(), others.filter((n: any) => line.some((a: any, i: number) => w.touches(n, a, line[(i + 1) % line.length], 2 * w.ZONE_BORDER))).map((n: any) => n.id)];
+    });
+    expect(together).toEqual([0, 1, 2, 3, 4].map((i) => `raw/note-${i}.md`));
+    expect(near).toEqual([]);
     await allInside();
     const first = await rounded();
     await page.click("#untangle");
@@ -650,10 +667,12 @@ describe.skipIf(!browser)("in the browser", () => {
     expect(await page.locator("#modes").evaluate((m) => m.scrollWidth - m.clientWidth)).toBe(0);
     // The two buttons on the right cover none of the others, at any width. Linux and Mac have other fonts, and some are
     // as wide as Verdana
-    for (const [font, width] of ["", "Verdana"].flatMap((f) => [905, 1000, 1080, 1130, 1185, 1205, 1250].map((w) => [f, w] as const))) {
+    for (const [font, width] of ["", "Verdana"].flatMap((f) => [905, 1000, 1080, 1130, 1185, 1205, 1235, 1250, 1262, 1290].map((w) => [f, w] as const))) {
       await page.setViewportSize({ width, height: 727 });
       await page.evaluate((f) => { document.body.style.fontFamily = f; }, font);
       const covered = await page.evaluate(() => {
+        // The longest text of the button
+        document.getElementById("untangle")!.textContent = (globalThis as any).L.untangling;
         const at = (id: string) => document.getElementById(id)!.getBoundingClientRect(), c = at("corner");
         return ["modes", "near-label", "caption", "legend"].filter((id) => { const o = at(id); return o.right > c.left && o.left < c.right && o.bottom > c.top && o.top < c.bottom; });
       });
