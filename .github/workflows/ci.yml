@@ -68,3 +68,17 @@ jobs:
           esac
           answers
           quits
+
+  retry:
+    # Starts retry.yml only when something above did not succeed, so a good run leaves no other entry in the
+    # list of runs. Only on the first attempt: retry.yml follows the next ones by itself
+    needs: test
+    if: always() && github.event_name == 'push' && github.run_attempt == 1 && needs.test.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the retry workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml/dispatches" -f ref=main -f "inputs[run]=$GITHUB_RUN_ID"
