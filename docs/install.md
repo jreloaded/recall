@@ -75,7 +75,7 @@ The installed Recall also takes commands. Run it with its full path, for example
 - `--http [--port <n>]` serves the memory on `http://127.0.0.1:7437/mcp` for tools that connect to a URL, until you stop it. The dashboard uses the same port, so to have both add `--port 7438`. Recall answers only requests from your own computer, but asks for no password: every program on it can read and change the memory at that address. Up to 0.12.0 the dashboard served this address too.
 - `--kb` and `RECALL_KB` override the folder in the settings, for example to keep two memories. An app connected this way does not follow when you move the memory from the dashboard. The folder must already hold a memory: only `setup` and the dashboard create one.
 
-To run it from the source you need Node.js 22.13 or newer: `npm ci`, `npm run build`, `npm start`. The tests (`npm test`) also open the dashboard in Chrome or Edge, without a window, and skip that part when neither is there.
+To run it from the source you need Node.js 22.13 or newer: `npm ci`, `npm run build`, `npm start`. The tests (`npm test`) also open the dashboard in Chrome or Edge, without a window, and skip that part when neither is there. `npm run check` runs almost the same checks as GitHub, on your system only: use it before a release.
 
 Claude Code rewrites its own settings while it runs, so Recall never edits them. When the `claude` command is on the PATH or in `~/.local/bin`, the dashboard switch runs `claude mcp add` and `claude mcp remove` for you, so Claude Code writes its own settings. Otherwise copy the `claude mcp add ...` command from the dashboard, or from the output of setup.
 

@@ -315,8 +315,10 @@ function chooseLines(D) {
 var usual = null;
 function pullBack(alpha) {
   G.graphData().nodes.forEach(function (n) {
-    n.vx += ((n.tidyX - n.x) * 0.07 - n.restX) * alpha;
-    n.vy += ((n.tidyY - n.y) * 0.07 - n.restY) * alpha;
+    // Pages without links are in close rows: with a weaker pull they would push each other out of place
+    var pull = n.alone ? 0.3 : 0.07;
+    n.vx += ((n.tidyX - n.x) * pull - n.restX) * alpha;
+    n.vy += ((n.tidyY - n.y) * pull - n.restY) * alpha;
   });
 }
 function tidyForces() {
@@ -324,7 +326,9 @@ function tidyForces() {
   usual = usual || { gather: G.d3Force("gather"), distance: link.distance(), strength: link.strength() };
   var now = all.map(function (n) { return [n.x, n.y, n.vx, n.vy]; });
   all.forEach(function (n) { n.x = n.tidyX; n.y = n.tidyY; n.vx = n.vy = 0; });
-  G.d3Force("charge")(1);
+  // By default the push of far pages is estimated, and the estimate can change suddenly and move the pages. 0 is exact.
+  // shortcut: above 200 pages exact takes too long, so pages can move a little by themselves; make it faster if it shows
+  G.d3Force("charge").theta(all.length > 200 ? 0.9 : 0)(1);
   all.forEach(function (n, i) { n.restX = n.vx; n.restY = n.vy; n.x = now[i][0]; n.y = now[i][1]; n.vx = now[i][2]; n.vy = now[i][3]; });
   G.d3Force("gather", null).d3Force("pullBack", pullBack);
   link.distance(function (l) { return Math.sqrt(Math.pow(l.source.tidyX - l.target.tidyX, 2) + Math.pow(l.source.tidyY - l.target.tidyY, 2)); })
@@ -333,6 +337,7 @@ function tidyForces() {
 function usualForces() {
   if (!usual) return;
   G.d3Force("gather", usual.gather).d3Force("pullBack", null);
+  G.d3Force("charge").theta(0.9);
   G.d3Force("link").distance(usual.distance).strength(usual.strength);
   usual = null;
 }

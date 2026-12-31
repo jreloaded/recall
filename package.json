@@ -1,6 +1,6 @@
 {
   "name": "recall-kb",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "private": true,
   "description": "Recall: a local MCP server that gives AI apps a shared memory, kept as Markdown files on your computer.",
   "license": "Apache-2.0",
@@ -21,6 +21,7 @@
     "build": "node scripts/build-page.mjs && tsc",
     "test": "vitest run",
     "start": "node dist/index.js",
+    "check": "node scripts/check.mjs",
     "build:exe": "node scripts/build-exe.mjs",
     "vendor": "node scripts/vendor-force-graph.mjs"
   },

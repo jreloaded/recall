@@ -441,6 +441,8 @@ describe.skipIf(!browser)("in the browser", () => {
   });
 
   it("keeps the physics in the untangled graph: a drag moves the other zones too, and nothing moves by itself", async () => {
+    // At this size the pages moved by themselves when the push between them was only estimated
+    await page.setViewportSize({ width: 1244, height: 687 });
     await openTangled();
     await untangle();
     const start = await places();
@@ -450,7 +452,11 @@ describe.skipIf(!browser)("in the browser", () => {
     await page.evaluate(() => void (globalThis as any).G.d3ReheatSimulation());
     await page.waitForTimeout(1500);
     const far = (a: typeof start, b: typeof start) => a.map((n, i) => ({ id: n.id, by: Math.hypot(n.x - b[i].x, n.y - b[i].y) }));
-    expect(Math.max(...far(start, await places()).map((n) => n.by))).toBeLessThan(2);
+    expect(Math.max(...far(start, await places()).map((n) => n.by))).toBeLessThan(0.05);
+    // Pages without links are close together: after a small push they go back to their place instead of moving apart
+    await page.evaluate(() => { const g = (globalThis as any).G; g.graphData().nodes.forEach((n: any, i: number) => { if (n.alone) n.x += i % 2 ? 1 : -1; }); g.d3ReheatSimulation(); });
+    await page.waitForTimeout(1500);
+    expect(Math.max(...far(start, await places()).filter((n) => n.id.includes("note-")).map((n) => n.by))).toBeLessThan(1);
     const id = "wiki/trip-0/trip-0.md";
     const at = await spot(id);
     await page.mouse.move(at.x, at.y);
