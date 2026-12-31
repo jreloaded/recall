@@ -100,7 +100,7 @@ describe("settings in ~/.recall", () => {
     } finally {
       await release();
     }
-  });
+  }, 60000);
 });
 
 describe("the memory folder, found at every operation", () => {

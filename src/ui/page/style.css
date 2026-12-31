@@ -190,8 +190,7 @@
   .legend button[aria-pressed=false] { text-decoration:line-through; }
   .legend button[aria-pressed=false] i { background:transparent !important; box-shadow:inset 0 0 0 1.5px var(--soft); }
   .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
-  /* Leaves room for the button on the right, which goes to the top on small windows */
-  .bottom { position:absolute; left:14px; right:155px; bottom:14px; pointer-events:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+  .bottom { position:absolute; left:14px; right:14px; bottom:14px; pointer-events:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
   .bottom > * { pointer-events:auto; }
   .near { display:flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; }
   .near input { margin:0; accent-color:var(--accent); }
@@ -315,15 +314,18 @@
   [data-look=retro] #upd-ask::backdrop { background:rgba(8,4,0,.66); }
   [data-look=retro] #upd-ask :is(h3, text) { font-family:var(--num); }
   [data-look=retro] #upd-ask h3 { color:var(--trunk); }
+  /* Leaves room for the two buttons on the right, also with wide fonts: what does not fit goes on a second line */
+  @media (min-width: 1201px) {
+    .stage:has(.corner:not(.hidden)) .bottom { right:254px; }
+  }
   /* The graph has little space here: two buttons move to the top, one under the other, so the rest fits at the bottom */
-  @media (max-width: 1180px) {
+  @media (max-width: 1200px) {
     .top { flex-direction:column; gap:2px; right:150px; }
     .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }
     .corner { top:8px; bottom:auto; flex-direction:column-reverse; align-items:flex-end; }
     [data-look=retro] .top { right:150px; }
     [data-look=retro] .corner { top:12px; bottom:auto; }
-    .bottom { right:14px; }
   }
   @media (max-width: 900px) {
     .cols { display:flex; flex-direction:column; overflow:auto; }

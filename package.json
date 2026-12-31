@@ -1,6 +1,6 @@
 {
   "name": "recall-kb",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "private": true,
   "description": "Recall: a local MCP server that gives AI apps a shared memory, kept as Markdown files on your computer.",
   "license": "Apache-2.0",

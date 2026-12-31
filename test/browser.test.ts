@@ -642,14 +642,16 @@ describe.skipIf(!browser)("in the browser", () => {
       expect(at.x + at.width, await b.innerText()).toBeLessThan(stage.x + stage.width - 14);
     }
     expect(await page.locator("#modes").evaluate((m) => m.scrollWidth - m.clientWidth)).toBe(0);
-    // The two buttons on the right cover none of the others, at any width
-    for (const width of [905, 1000, 1080, 1130, 1185, 1250]) {
+    // The two buttons on the right cover none of the others, at any width. Linux and Mac have other fonts, and some are
+    // as wide as Verdana
+    for (const [font, width] of ["", "Verdana"].flatMap((f) => [905, 1000, 1080, 1130, 1185, 1205, 1250].map((w) => [f, w] as const))) {
       await page.setViewportSize({ width, height: 727 });
+      await page.evaluate((f) => { document.body.style.fontFamily = f; }, font);
       const covered = await page.evaluate(() => {
         const at = (id: string) => document.getElementById(id)!.getBoundingClientRect(), c = at("corner");
         return ["modes", "near-label", "caption", "legend"].filter((id) => { const o = at(id); return o.right > c.left && o.left < c.right && o.bottom > c.top && o.top < c.bottom; });
       });
-      expect(covered, `at ${width}`).toEqual([]);
+      expect(covered, `at ${width} ${font}`).toEqual([]);
     }
   });
 

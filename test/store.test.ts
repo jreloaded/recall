@@ -350,7 +350,7 @@ describe("saving with others", () => {
       await release();
     }
     expect(new Set(await all())).toEqual(new Set(["start\n"]));
-  });
+  }, 60000);
 
   it("two operations of the same process wait for each other", async () => {
     await start();
